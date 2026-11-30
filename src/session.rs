@@ -30,12 +30,25 @@ impl Keystroke {
     }
 }
 
+/// A missed keystroke in its place: which word, where in it, and the input
+/// as it stood with the wrong key in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slip {
+    pub word: usize,
+    /// Characters of the word already typed; its length once past the end.
+    pub pos: usize,
+    pub expected: char,
+    pub typed: char,
+    pub input: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Session {
     words: Vec<String>,
     typed: Vec<String>,
     input: String,
     log: Vec<Keystroke>,
+    slips: Vec<Slip>,
     limit: Option<Duration>,
     start: Option<Instant>,
     end: Option<Duration>,
@@ -51,6 +64,7 @@ impl Session {
             typed: Vec::new(),
             input: String::new(),
             log: Vec::new(),
+            slips: Vec::new(),
             limit,
             start: None,
             end: None,
@@ -77,6 +91,11 @@ impl Session {
 
     pub fn log(&self) -> &[Keystroke] {
         &self.log
+    }
+
+    /// The misses of [`Session::log`], in order.
+    pub fn slips(&self) -> &[Slip] {
+        &self.slips
     }
 
     pub fn limit(&self) -> Option<Duration> {
@@ -177,10 +196,21 @@ impl Session {
         self.chain = stroke.hit();
         self.log.push(stroke);
 
+        if c != ' ' {
+            self.input.push(c);
+        }
+        if !stroke.hit() {
+            self.slips.push(Slip {
+                word: i,
+                pos,
+                expected: stroke.expected,
+                typed: c,
+                input: self.input.clone(),
+            });
+        }
         if c == ' ' {
             return self.submit(now);
         }
-        self.input.push(c);
         if i + 1 == self.words.len() && self.input == self.words[i] {
             self.submit(now);
         }
@@ -290,6 +320,29 @@ mod tests {
         assert_eq!(s.typed(), ["ab"]);
         assert_eq!(s.log()[2].expected, 'c');
         assert_eq!(s.correct_chars(), 0);
+    }
+
+    #[test]
+    fn slips_keep_the_word_place_and_input_of_each_miss() {
+        let mut s = session(&["abc", "de", "fg"]);
+        type_keys(&mut s, Instant::now(), "ax<bc dex< f ");
+        let slip = |word, pos, expected, typed, input: &str| Slip {
+            word,
+            pos,
+            expected,
+            typed,
+            input: input.to_string(),
+        };
+        assert_eq!(
+            s.slips(),
+            [
+                slip(0, 1, 'b', 'x', "ax"),
+                slip(1, 2, ' ', 'x', "dex"),
+                slip(2, 1, 'g', ' ', "f"),
+            ]
+        );
+        let misses = s.log().iter().filter(|k| !k.hit()).count();
+        assert_eq!(s.slips().len(), misses);
     }
 
     #[test]

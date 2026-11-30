@@ -62,32 +62,48 @@ Three bands, top to bottom, under a one-line header:
 ## Results screen
 
 ```
-     ── Results ─────────────────      wpm — 5 s window
-     WPM          : 64                   80 ┼   ╭──╮
-     Raw          : 71                   60 ┤ ╭─╯  ╰──╮ ╭─
-     Accuracy     : 96.8%  (301/311)     40 ┤─╯       ╰─╯
-     Time         : 0:47                  0 └──────────────
-     Words        : 49 / 50
+── Results ─────────────────────────    ── Weak spots — time lost ───────
+  WPM          : 64 · raw 71              #  pair  missed  mean     lost
+  CPM          : 321                      1  ␣t    0/9     380 ms   1.4 s  ████
+  Accuracy     : 96.8%  (301/311 keys)    2  qu    2/4     290 ms   1.1 s  ███
+  Time         : 0:47                     3  ré    0/3     412 ms   0.7 s  ██
+  Words        : 48 / 50 correct
+  Rhythm       : 163 ms ± 51 ms  (31% variation)
 
-          keyboard — errors
+── Pace — wpm, 5 s window ──────────    ── Typos ─────── 6 of 8 corrected
+86 ┼                 ╭──╮    ╭────        o→i  ×2   A  pour pi · vous vi
+64 ┤     ╭───────────╯  ╰────╯            t→h  ×1   N  the h
+42 ┤●────╯                                d→k  ×1   M  monde monk
+42 └──────────────────────────────
 
-        `  1  2  3  4  5  6  7  8  9  0  -  =
-                 ·  ·
-           q  w  e  r  t  y  u  i  o  p  [  ]
-           ·  ·  ▒  ░  ·  ·  ░  ·  ▓  ·
-     ...
-     Legend:  ·  clean   ░ <5%   ▒ <10%   ▓ <20%   █ ≥20%
-
-     ── Worst keys ──   ── Error bigrams ──   ── Slow bigrams ──   ── Typos ──
-     o  18%  3/17       qu  2/4               ré  412 ms           o→i  ×2
+── Keyboard — speed ────────────────    ── Keyboard — errors ────────────
+   `  1  2  3  4  5  6  7  8  9  0         `  1  2  3  4  5  6  7  8  9  0
+     Q  W  E  R  T  Y  U  I  O  P            Q  W  E  R  T  Y  U  I  O  P
+   ...                                     ...
+   <150ms  <200  <250  <350  ≥350          clean  <5%  <10%  <20%  ≥20%
 ```
 
-- `tab` flips the heatmap between **errors** (miss rate) and **speed** (mean
-  latency); `r` starts a new test, `p` practice of your costliest
-  bigrams, `q` quits.
+- Six sections, two abreast, each pair under rules on one row: what was
+  typed beside what to fix, speed at the left and accuracy at the right.
+  Nothing is behind a key: both heatmaps show at once. Under 90 columns
+  the sections stack in reading order and the bottom is cut.
+- **Weak spots** rank the test's bigrams by practice's cost against the
+  test's own baselines, so the screen needs no history; a bigram counts
+  once missed or timed twice.
+- **Typos** come from the session's slips: each miss with its word, its
+  place and the input as it stood, which the keystroke log cannot give
+  back since backspaces are not logged. A slip is *next* (`N`) when the
+  key pressed was due one place later, and a typo is when most of its
+  slips are; else the board says *adjacent* (`A`, keys touching on the
+  staggered rows), *mirror* (`M`, same finger and row, other hand) or
+  *other* (`O`). A slip is corrected when its place holds the right
+  character in the end.
+- `r` starts a new test, `p` practice of your costliest bigrams, `q`
+  quits.
 - The plot is a port of `plc`'s `line_chart`: one column per sample, `●`
   start, `─ │ ╭ ╮ ╰ ╯` joins, a right-aligned label on every row, `┼ ┤ └`
-  axis, eight rows tall. Samples are resampled to the available width.
+  axis, six rows tall from its lowest sample. Samples are resampled to
+  the available width.
 - The heatmap is one row of tiles per key row: each key's own label shaded by
   level on a five-step grey ramp, white to dark (`plc`'s fixed thresholds),
   untyped keys dimmed, a tiled legend. Without colour (`oui stat` piped)
@@ -259,6 +275,7 @@ src/
   keyboard.rs  layouts, character → key, heat aggregation and glyphs
   geometry.rs  finger, hand and row per key; tallies summed over them
   fingering.rs the fingers really used, inferred from pair timing
+  typos.rs     a test's typos: cause and words of each
   ui/          typing and results screens (pure render functions)
   main.rs      CLI, terminal, event loop
   read_app.rs  `oui read`: which text, keys, event loop

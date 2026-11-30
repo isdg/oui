@@ -96,9 +96,9 @@ While typing:
     esc                      Show results; quit if nothing is typed yet.
     ctrl-c                   Quit.
 
-On the results screen, tab flips the heatmap between errors and speed, o
-shows the text you typed -- hits green, misses red, the rest dimmed, with
-its citation; up/down scroll it and o goes back -- r starts a new test, p
+On the results screen o shows the text you typed -- hits green, misses
+red, the rest dimmed, with its citation; up/down scroll it and o goes
+back -- r starts a new test, p
 starts practice, i flags the test just typed incognito -- and i again
 counts it -- and q quits. For a text or a file, c continues it:
 the next test starts where this one stopped, so a text can be read through
@@ -139,14 +139,24 @@ READING THE RESULTS
   - WPM counts correctly typed words only; raw counts every key. Accuracy
     counts corrected mistakes too.
   - The plot is WPM over a trailing five-second window, so slowdowns show
-    instead of averaging away.
-  - The heatmap shades each key's tile by miss rate or by mean latency,
-    white (best) to dark grey (worst); dim keys were never typed. Piped,
-    oui stat shows plc's · ░ ▒ ▓ █ after each key instead.
-  - Error bigrams are the target pairs whose second key you missed; slow
-    bigrams the pairs with the longest gap between keys. ␣ marks a word
-    boundary, so ␣t is starting a word with t. Pauses over two seconds are
-    left out.
+    instead of averaging away. Rhythm is the mean gap between clean keys
+    and how far the gaps stray from it.
+  - Weak spots are the pairs of keys that cost the test the most time:
+    each clean gap over the test's usual one, plus three usual gaps a
+    miss. A pair is listed once it was missed, or timed twice. ␣ marks a
+    word boundary, so ␣t is starting a word with t; pauses over two
+    seconds are left out. p practises the same cost over all your tests.
+  - Typos give the key wanted and the key pressed, how often, a letter
+    for the likely cause, and the words it happened in beside what stood
+    typed, the wrong letter underlined. A is a key touching the right
+    one, N the next key pressed a place early, M the right finger and
+    row on the wrong hand, O anything else.
+  - The heatmaps shade each key's tile, one by mean latency and one by
+    miss rate, white (best) to dark grey (worst); dim keys were never
+    typed. Piped, oui stat shows plc's · ░ ▒ ▓ █ after each key instead.
+  - A terminal under 90 columns shows the sections one under another.
+  - oui stat ranks error bigrams, the target pairs whose second key you
+    missed, and slow bigrams, the pairs with the longest gap between keys.
 
 -------------------------------------------------------------------------------
 OUI READ
@@ -355,6 +365,7 @@ FILES
     src/words.rs        word lists, passages, texts
     src/external.rs     oui external: passages from a markdown archive
     src/practice.rs     the costliest bigrams and the words for -p
+    src/typos.rs        a test's typos, their causes and words
     src/chain.rs        the word chains behind --mode funny
     src/extras.rs       --with punctuation, numbers, capitals, symbols
     src/keyboard.rs     layouts, character-to-key mapping, heatmap tiles

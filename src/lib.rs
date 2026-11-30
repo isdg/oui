@@ -18,5 +18,6 @@ pub mod sentences;
 pub mod session;
 pub mod stats;
 pub mod summary;
+pub mod typos;
 pub mod ui;
 pub mod words;

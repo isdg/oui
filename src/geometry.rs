@@ -144,6 +144,34 @@ pub fn transition(from: Key, to: Key) -> Option<Transition> {
     Some(transition)
 }
 
+/// How far right each row of the board starts, in quarter keys.
+const OFFSETS: [usize; 4] = [0, 6, 7, 9];
+
+/// Two different keys that touch: side by side, or overlapping in rows
+/// next to each other.
+pub fn adjacent(a: Key, b: Key) -> bool {
+    let (Key::At { row, col }, Key::At { row: other, col: beside }) = (a, b)
+    else {
+        return false;
+    };
+    let x = |row: usize, col: usize| {
+        OFFSETS.get(row).map(|offset| offset + 4 * col)
+    };
+    match (row.abs_diff(other), x(row, col), x(other, beside)) {
+        (0, ..) => col.abs_diff(beside) == 1,
+        (1, Some(a), Some(b)) => a.abs_diff(b) < 4,
+        _ => false,
+    }
+}
+
+/// The same finger of the other hand, on the same row.
+pub fn mirrored(a: Key, b: Key) -> bool {
+    let (Some(f), Some(g)) = (finger(a), finger(b)) else { return false };
+    let thumb = Finger::Thumb as usize;
+    let across = f as usize + g as usize + 1 == thumb;
+    across && f != Finger::Thumb && g != Finger::Thumb && row(a) == row(b)
+}
+
 /// A report's key and bigram tallies summed per finger, row and transition;
 /// characters the layout cannot place are left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -203,6 +231,32 @@ mod tests {
 
     fn key(layout: Layout, c: char) -> Key {
         layout.locate(c).unwrap()
+    }
+
+    #[test]
+    fn adjacent_keys_touch_on_the_staggered_board() {
+        let q = Layout::Qwerty;
+        let touch = |a, b| adjacent(key(q, a), key(q, b));
+        let around = |c: char| -> String {
+            "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./"
+                .chars()
+                .filter(|&other| touch(c, other))
+                .collect()
+        };
+        assert_eq!(around('s'), "weadzx");
+        assert_eq!(around('q'), "12wa");
+        assert_eq!(around('/'), ";'.");
+        assert!(!touch('s', 's') && !touch('s', ' ') && !touch(' ', 'b'));
+    }
+
+    #[test]
+    fn mirrored_keys_share_a_finger_and_row_across_hands() {
+        let q = Layout::Qwerty;
+        let mirror = |a, b| mirrored(key(q, a), key(q, b));
+        assert!(mirror('d', 'k') && mirror('k', 'd') && mirror('e', 'i'));
+        assert!(mirror('f', 'j') && mirror('f', 'h') && mirror('g', 'j'));
+        assert!(!mirror('d', 'i'), "another row");
+        assert!(!mirror('d', 'e') && !mirror('d', 'l') && !mirror(' ', ' '));
     }
 
     fn timed(hits: u32, ms: u64) -> Tally {

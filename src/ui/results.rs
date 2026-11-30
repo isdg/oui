@@ -34,7 +34,7 @@ pub struct Keys {
     /// `c` continues the text.
     pub resume: bool,
     /// `i` flags the recorded test incognito, or (`true`, it is) counts it
-    /// again.
+    /// again; a mark says which, so the key moves nothing.
     pub incognito: Option<bool>,
     /// `O` opens the work to read.
     pub read: bool,
@@ -99,8 +99,8 @@ fn draw_footer(frame: &mut Frame, footer: Rect, page: &Page) {
     let offered = page.offered;
     let go_on = if offered.resume { "c continue · " } else { "" };
     let incognito = match offered.incognito {
-        Some(false) => "i incognito · ",
-        Some(true) => "i count · ",
+        Some(false) => "i incognito ○ · ",
+        Some(true) => "i incognito ● · ",
         None => "",
     };
     let read = if offered.read { "O read · " } else { "" };
@@ -482,9 +482,14 @@ mod tests {
         let all =
             footer(Keys { resume: true, incognito: Some(false), read: true });
         assert!(all.contains("r new test · c continue · p practice · o text"));
-        assert!(all.contains("o text · O read · i incognito · q quit"));
-        let out = footer(Keys { incognito: Some(true), ..Keys::default() });
-        assert!(out.contains("o text · i count · q quit"), "{out}");
+        assert!(all.contains("o text · O read · i incognito ○ · q quit"));
+        let flagged = Keys { incognito: Some(true), ..Keys::default() };
+        let (on, off) = (
+            footer(flagged),
+            footer(Keys { incognito: Some(false), ..flagged }),
+        );
+        assert!(on.contains("o text · i incognito ● · q quit"), "{on}");
+        assert_eq!(on.replace('●', "○"), off, "only the mark differs");
         let bare = footer(Keys::default());
         assert!(bare.contains("p practice · o text · q quit"), "{bare}");
     }

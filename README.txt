@@ -100,7 +100,9 @@ On the results screen o shows the text you typed -- hits green, misses
 red, the rest dimmed, with its citation; up/down scroll it and o goes
 back -- r starts a new test, p
 starts practice, i flags the test just typed incognito -- and i again
-counts it -- and q quits. For a text or a file, c continues it:
+counts it: the mark beside the key fills, ●, while it is flagged, and
+the title ends in incognito -- and q quits. For a text or a file, c
+continues it:
 the next test starts where this one stopped, so a text can be read through
 passage by passage. A new text test starts on a random passage of a work
 picked at random, so a work that comes up again rarely opens the same way.

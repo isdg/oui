@@ -155,6 +155,8 @@ READING THE RESULTS
     miss rate, white (best) to dark grey (worst); dim keys were never
     typed. On a dark terminal set theme = dark, or pass --theme dark, and
     the greys run the other way, so the worst keys still stand out.
+    $OUI_THEME says the same from the environment, over the config and
+    under the flag, for a shell that switches themes.
     Piped, oui stat shows plc's · ░ ▒ ▓ █ after each key instead.
   - A terminal under 90 columns shows the sections one under another.
   - oui stat ranks error bigrams, the target pairs whose second key you

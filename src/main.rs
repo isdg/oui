@@ -104,8 +104,9 @@ enum Cmd {
         /// Heatmap layout; detected from the recorded words by default.
         #[arg(short = 'k', long, value_enum)]
         layout: Option<Layout>,
-        /// The terminal's background, as for a test; ~/.ouirc defaults it.
-        #[arg(long, value_enum)]
+        /// The terminal's background, as for a test; $OUI_THEME, else
+        /// ~/.ouirc, defaults it.
+        #[arg(long, value_enum, env = "OUI_THEME")]
         theme: Option<Theme>,
         /// Group tests by day, week or month: a table of periods, and WPM
         /// plotted per period instead of per test.
@@ -196,8 +197,9 @@ struct TestArgs {
     #[arg(short = 'k', long, value_enum)]
     layout: Option<Layout>,
     /// The terminal's background, light (default) or dark: heatmap tiles
-    /// are tinted to stand out from it the worse the key.
-    #[arg(long, value_enum)]
+    /// are tinted to stand out from it the worse the key. $OUI_THEME sets
+    /// it too, over ~/.ouirc, for a shell that knows the theme.
+    #[arg(long, value_enum, env = "OUI_THEME")]
     theme: Option<Theme>,
     /// Record the tests flagged incognito: `oui stat` leaves them out,
     /// practice and -c still use them.

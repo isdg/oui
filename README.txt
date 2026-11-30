@@ -101,7 +101,7 @@ red, the rest dimmed, with its citation; up/down scroll it and o goes
 back -- r starts a new test, p
 starts practice, i flags the test just typed incognito -- and i again
 counts it: the mark beside the key fills, ●, while it is flagged, and
-the title ends in incognito -- and q quits. For a text or a file, c
+the line under the title says incognito -- and q quits. For a text or a file, c
 continues it:
 the next test starts where this one stopped, so a text can be read through
 passage by passage. A new text test starts on a random passage of a work

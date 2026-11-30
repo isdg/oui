@@ -50,6 +50,9 @@ pub struct Page<'a> {
     pub layout: Layout,
     pub theme: Theme,
     pub title: &'a str,
+    /// The test is kept out of the stats: said on a line of its own under
+    /// the title, empty otherwise, so `i` moves nothing.
+    pub incognito: bool,
     pub notice: Option<&'a str>,
     pub offered: Keys,
 }
@@ -77,7 +80,7 @@ pub fn draw(frame: &mut Frame, page: &Page) {
         let tallest = band.iter().map(Vec::len).max().unwrap_or(0);
         Length(tallest as u16 + 1)
     };
-    let [header, _, body, footer] =
+    let [header, flag, body, footer] =
         Split::vertical([Length(1), Length(1), Fill(1), Length(1)]).areas(area);
     let rows = Split::vertical(bands.iter().map(height)).split(body);
     for (band, &row) in bands.iter().zip(rows.iter()) {
@@ -92,6 +95,9 @@ pub fn draw(frame: &mut Frame, page: &Page) {
     let title = page.title;
     let heading = Line::from(vec![" oui".bold(), format!(" · {title}").into()]);
     frame.render_widget(heading, header);
+    if page.incognito {
+        frame.render_widget(Line::from(" incognito"), flag);
+    }
     draw_footer(frame, footer, page);
 }
 
@@ -470,6 +476,7 @@ mod tests {
             layout: Layout::Qwerty,
             theme: Theme::default(),
             title: "english",
+            incognito: offered.incognito == Some(true),
             notice: None,
             offered,
         };
@@ -484,12 +491,14 @@ mod tests {
         assert!(all.contains("r new test · c continue · p practice · o text"));
         assert!(all.contains("o text · O read · i incognito ○ · q quit"));
         let flagged = Keys { incognito: Some(true), ..Keys::default() };
-        let (on, off) = (
-            footer(flagged),
-            footer(Keys { incognito: Some(false), ..flagged }),
-        );
+        let bare = Keys { incognito: Some(false), ..flagged };
+        let (on, off) = (footer(flagged), footer(bare));
         assert!(on.contains("o text · i incognito ● · q quit"), "{on}");
         assert_eq!(on.replace('●', "○"), off, "only the mark differs");
+        let (on, off) = (screen(100, 30, flagged), screen(100, 30, bare));
+        assert_eq!((on[1].trim(), off[1].trim()), ("incognito", ""));
+        assert_eq!(on[0], off[0], "the title stays as it is");
+        assert_eq!(on[2..29], off[2..29], "and so does all under the line");
         let bare = footer(Keys::default());
         assert!(bare.contains("p practice · o text · q quit"), "{bare}");
     }

@@ -426,7 +426,11 @@ impl App {
     }
 
     fn title(&self) -> String {
-        heading(&self.run.title, None, self.flagged())
+        let mut title = self.run.title.clone();
+        if self.flagged() {
+            title.push_str(" · incognito");
+        }
+        title
     }
 
     /// Advances the clock; returns to results once the session is over.
@@ -580,7 +584,7 @@ impl App {
     fn draw(&mut self, frame: &mut Frame, now: Instant) {
         let title = self.title();
         let cite = self.run.feed.cite();
-        let results = heading(&self.run.title, cite, self.flagged());
+        let incognito = self.flagged();
         let text = self.parked.as_ref().unwrap_or(&self.run);
         match &mut self.screen {
             Screen::Typing(session) => {
@@ -601,13 +605,18 @@ impl App {
                     incognito: self.record.as_ref().map(Record::incognito),
                     read: !text.feed.reading().passages.is_empty(),
                 };
+                let title = match cite {
+                    Some(cite) => format!("{} · {cite}", self.run.title),
+                    None => self.run.title.clone(),
+                };
                 let page = Page {
                     report,
                     spots,
                     typos,
                     layout: self.run.layout,
                     theme: self.args.theme.unwrap_or_default(),
-                    title: &results,
+                    title: &title,
+                    incognito,
                     notice: self.notice.as_deref(),
                     offered,
                 };
@@ -615,19 +624,6 @@ impl App {
             }
         }
     }
-}
-
-/// A screen's title: the incognito flag comes last, so `i` on the results
-/// moves nothing before it.
-fn heading(title: &str, cite: Option<&str>, incognito: bool) -> String {
-    let mut out = title.to_string();
-    if let Some(cite) = cite {
-        out.push_str(&format!(" · {cite}"));
-    }
-    if incognito {
-        out.push_str(" · incognito");
-    }
-    out
 }
 
 /// Records a finished session, unless nothing was typed, flagged
@@ -2212,8 +2208,6 @@ mod tests {
         press(&mut app, KeyCode::Char('i'));
         assert_eq!(flagged(), vec![false, true], "nothing deleted");
         assert_eq!(app.title(), "t · incognito");
-        assert_eq!(heading("t", Some("A, B"), true), "t · A, B · incognito");
-        assert_eq!(heading("t", Some("A, B"), false), "t · A, B");
         assert!(app.notice.is_none());
         press(&mut app, KeyCode::Char('i'));
         assert_eq!(recorded(), both, "back as it was");

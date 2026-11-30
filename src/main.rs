@@ -60,7 +60,7 @@ Files:
                            words    = 50           # or time = 60
                            layout   = auto         # or qwerty, jcuken
 Under $OUI_HOME, default ~/.oui:
-  history.jsonl          every test, keystrokes included; read by `oui stats`
+  history.jsonl          every test, keystrokes included; read by `oui stat`
                          and --practice
   reads.jsonl            every `oui read` test: the time on each page and
                          each sentence's answer
@@ -92,7 +92,7 @@ struct Cli {
 #[derive(Subcommand, Debug, PartialEq, Eq)]
 enum Cmd {
     /// Summarise the recorded tests: speed over time, heatmaps, rankings.
-    Stats {
+    Stat {
         /// Only the most recent N tests.
         #[arg(short = 'n', long)]
         last: Option<NonZeroUsize>,
@@ -190,7 +190,7 @@ struct TestArgs {
     /// default, so Russian text gets ЙЦУКЕН.
     #[arg(short = 'k', long, value_enum)]
     layout: Option<Layout>,
-    /// Record the tests flagged incognito: `oui stats` leaves them out,
+    /// Record the tests flagged incognito: `oui stat` leaves them out,
     /// practice and -c still use them.
     #[arg(short, long, alias = "inkognito")]
     incognito: bool,
@@ -624,7 +624,7 @@ fn main() -> Result<()> {
         Cli::try_parse().unwrap_or_else(|err| words::with_letters(err).exit());
     let store = Store::open()?;
     match cli.cmd {
-        Some(Cmd::Stats {
+        Some(Cmd::Stat {
             last,
             source,
             layout,
@@ -637,7 +637,7 @@ fn main() -> Result<()> {
         }) => {
             let view =
                 View { by, plot, all, detailed, geometry, ..View::default() };
-            stats(&store, last, source.as_deref(), layout, view)?;
+            stat(&store, last, source.as_deref(), layout, view)?;
             if practice {
                 practice_summary(&store, last, source.as_deref())?;
             }
@@ -701,7 +701,7 @@ fn config(rc: &Path, store: &Store) -> Result<Config> {
     Config::load(rc)
 }
 
-fn stats(
+fn stat(
     store: &Store,
     last: Option<NonZeroUsize>,
     source: Option<&str>,
@@ -1541,13 +1541,13 @@ mod tests {
     }
 
     #[test]
-    fn stats_is_a_subcommand_that_takes_no_test_flags() {
+    fn stat_is_a_subcommand_that_takes_no_test_flags() {
         let parse =
             |args: &[&str]| Cli::try_parse_from([&["oui"][..], args].concat());
-        let cmd = parse(&["stats", "-n", "5", "-s", "russian"]).unwrap().cmd;
+        let cmd = parse(&["stat", "-n", "5", "-s", "russian"]).unwrap().cmd;
         assert_eq!(
             cmd,
-            Some(Cmd::Stats {
+            Some(Cmd::Stat {
                 last: NonZeroUsize::new(5),
                 source: Some("russian".into()),
                 layout: None,
@@ -1560,21 +1560,21 @@ mod tests {
             })
         );
         for flag in ["--all", "--incognito"] {
-            let all = parse(&["stats", flag]).unwrap().cmd;
-            assert!(matches!(all, Some(Cmd::Stats { all: true, .. })));
+            let all = parse(&["stat", flag]).unwrap().cmd;
+            assert!(matches!(all, Some(Cmd::Stat { all: true, .. })));
         }
-        let ribbon = parse(&["stats", "--plot", "ribbon"]).unwrap().cmd;
-        assert!(matches!(ribbon, Some(Cmd::Stats { plot: Plot::Ribbon, .. })));
-        assert!(parse(&["stats", "-w", "10"]).is_err());
-        let by = parse(&["stats", "--by", "week"]).unwrap().cmd;
-        assert!(matches!(by, Some(Cmd::Stats { by: Some(Period::Week), .. })));
-        let g = parse(&["stats", "-dg", "--by", "day"]).unwrap().cmd;
+        let ribbon = parse(&["stat", "--plot", "ribbon"]).unwrap().cmd;
+        assert!(matches!(ribbon, Some(Cmd::Stat { plot: Plot::Ribbon, .. })));
+        assert!(parse(&["stat", "-w", "10"]).is_err());
+        let by = parse(&["stat", "--by", "week"]).unwrap().cmd;
+        assert!(matches!(by, Some(Cmd::Stat { by: Some(Period::Week), .. })));
+        let g = parse(&["stat", "-dg", "--by", "day"]).unwrap().cmd;
         assert!(matches!(
             g,
-            Some(Cmd::Stats { detailed: true, geometry: true, .. })
+            Some(Cmd::Stat { detailed: true, geometry: true, .. })
         ));
-        let p = parse(&["stats", "-p", "-s", "english"]).unwrap().cmd;
-        assert!(matches!(p, Some(Cmd::Stats { practice: true, .. })));
+        let p = parse(&["stat", "-p", "-s", "english"]).unwrap().cmd;
+        assert!(matches!(p, Some(Cmd::Stat { practice: true, .. })));
         assert!(parse(&["-w", "10"]).is_ok_and(|c| c.cmd.is_none()));
         let ext = parse(&["external", "a", "b"]).unwrap().cmd;
         let dirs = vec![PathBuf::from("a"), PathBuf::from("b")];

@@ -90,7 +90,7 @@ Three bands, top to bottom, under a one-line header:
   axis, eight rows tall. Samples are resampled to the available width.
 - The heatmap is one row of tiles per key row: each key's own label shaded by
   level on a five-step grey ramp, dark to white (`plc`'s fixed thresholds),
-  untyped keys dimmed, a tiled legend. Without colour (`oui stats` piped)
+  untyped keys dimmed, a tiled legend. Without colour (`oui stat` piped)
   each label carries `plc`'s `· ░ ▒ ▓ █` shade instead.
 
 ## Model
@@ -179,7 +179,7 @@ Ranking is deterministic, ties keeping list order. Words are credited to
 the target costing them the most, and no target leads more than a fifth
 of the pool while words led by others remain, so one slow start such as
 `␣ж` cannot fill it. The title names the three costliest targets and
-`oui stats -p` prints them all with the pool.
+`oui stat -p` prints them all with the pool.
 
 `p` on the results sets the same practice up from what the app was launched
 with, the mode aside, and sets the run aside: `r` returns to it, and `c`
@@ -236,7 +236,7 @@ and the reader says which.
   to trust.
 
 Records go to `reads.jsonl`, apart from the typing history, whose readers
-expect keystrokes. `oui stats` ends with them: answers pooled over
+expect keystrokes. `oui stat` ends with them: answers pooled over
 all tests, then per text and kind of text the median rates of the tests
 that count.
 
@@ -286,11 +286,11 @@ random words, or the whole text for a file; `-t` switches to a timed test.
   optional field, so older readers and records are unaffected.
 - A record may carry `flags`, plain strings so ones a build does not know
   survive a rewrite. `incognito` (`-i`, or `i` on the results, which
-  rewrites the line in place) keeps a test out of `oui stats` unless
+  rewrites the line in place) keeps a test out of `oui stat` unless
   `--all`, as stopping it with esc does, its keys telling of a run
   abandoned; practice and `-c` still use both, and nothing is deleted.
   Older builds ignore the field and count such tests.
-- `oui stats` combines the records: a `plc stat`-style block, WPM per test
+- `oui stat` combines the records: a `plc stat`-style block, WPM per test
   and the recent texts, which list left-out tests too, marked;
   `--detailed` adds both heatmaps over every keystroke and the rankings.
   `--plot dots` and `--plot ribbon` draw WPM on a braille canvas (2×4 dots

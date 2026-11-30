@@ -5,7 +5,7 @@ A terminal typing test that tells you where you are slow, not just how fast
 you are. Alongside ttyper's WPM, accuracy and worst keys, oui shows the
 two-key combinations you fumble, the bigrams that cost you the most time,
 and a keyboard heatmap of both -- and keeps every test, so practice and
-oui stats work from your history, not one run.
+oui stat work from your history, not one run.
 
 Named after the word its author finds hardest to type.
 
@@ -35,7 +35,7 @@ USE
     > oui -t 60                 # a timed test of 60 seconds
     > oui read book.txt         # reading speed instead (see OUI READ)
     > oui notes.txt             # your own text, in order
-    > oui stats                 # everything recorded so far
+    > oui stat                  # everything recorded so far
 
 Flags:
 
@@ -70,7 +70,7 @@ Flags:
     -t, --time        Make it a timed test of this many seconds.
     -k, --layout      Heatmap layout: qwerty or jcuken (alias йцукен);
                       detected from the words when omitted.
-    -i, --incognito   Record the tests flagged incognito: oui stats leaves
+    -i, --incognito   Record the tests flagged incognito: oui stat leaves
                       them out, practice and -c still use them.
     -c, --continue    Go on from where the last recorded test of FILE, else
                       of text mode, stopped, in that test's mode, language
@@ -79,7 +79,7 @@ Flags:
 
 Text mode bundles openings of public-domain classics (Austen, Dickens,
 Proust, Hugo, Толстой, Пушкин, Гоголь…). Curly quotes, «», em dashes and
-the like are folded into what a keyboard types. oui stats shows every text
+the like are folded into what a keyboard types. oui stat shows every text
 test as text, whichever texts it drew on.
 
 -------------------------------------------------------------------------------
@@ -121,7 +121,7 @@ PRACTICE
 -p ranks every bigram of your recorded tests in the language by the time it
 costs: the gaps over your usual one (the median after a space for word
 starts, after any other key otherwise), plus three usual gaps per miss. The
-16 costliest, and the pairs behind the fingering marks of oui stats -g, are
+16 costliest, and the pairs behind the fingering marks of oui stat -g, are
 the targets; the 150 words of the language's list with the most target cost
 per keystroke are the pool a test draws from at random, honouring -w, -t and
 -W. No target leads more than a fifth of the pool while others still have
@@ -129,7 +129,7 @@ words, and the title names the three costliest. Practice tests are recorded
 like any other, so the pool follows your typing as it improves. p on the
 results of any test starts the same practice. Ngrams tests are left out: n-grams typed apart set
 a pace of their own, with spaces where the language never has them.
-oui stats -p lists each language's targets -- pairs, misses, mean gap, time
+oui stat -p lists each language's targets -- pairs, misses, mean gap, time
 lost -- and the words they draw.
 
 -------------------------------------------------------------------------------
@@ -142,7 +142,7 @@ READING THE RESULTS
     instead of averaging away.
   - The heatmap shades each key's tile by miss rate or by mean latency, dark
     grey (best) to white (worst); dim keys were never typed. Piped,
-    oui stats shows plc's · ░ ▒ ▓ █ after each key instead.
+    oui stat shows plc's · ░ ▒ ▓ █ after each key instead.
   - Error bigrams are the target pairs whose second key you missed; slow
     bigrams the pairs with the longest gap between keys. ␣ marks a word
     boundary, so ␣t is starting a word with t. Pauses over two seconds are
@@ -206,7 +206,7 @@ can be read again, which costs understanding well before it costs speed,
 so a pace that counts blinking is not one for a page either. -s, --slide
 names the default.
 
-oui stats ends with these tests: how many count, the sentences told right
+oui stat ends with these tests: how many count, the sentences told right
 over all of them with hits and false alarms, then per text the median WPM
 and words a minute of the tests that count -- running prose, excerpts
 and sliding and blinking tests on rows of their own. -n and -s select them as they do
@@ -220,19 +220,19 @@ Every test that saw a keystroke is appended to ~/.oui/history.jsonl as it
 ends: a summary plus the raw keystrokes, so any statistic can be recomputed
 later. A test flagged incognito, by -i or by i on its results, stays in
 the history with "flags": ["incognito"]. Such a test, and one stopped with
-esc before its end, is left out of oui stats unless given --all (alias
+esc before its end, is left out of oui stat unless given --all (alias
 --incognito), which says how many it left out; practice and -c draw on
-them all the same. oui stats reads it back:
+them all the same. oui stat reads it back:
 
-    > oui stats                     # all tests: stats, WPM per test, texts
-    > oui stats -d                  # plus heatmaps and key and bigram
+    > oui stat                      # all tests: stats, WPM per test, texts
+    > oui stat -d                   # plus heatmaps and key and bigram
                                     # rankings
-    > oui stats -n 20 -s russian    # the last 20 Russian tests
-    > oui stats --by week           # a table of weeks, WPM plotted per week
-    > oui stats --plot ribbon       # WPM as a median and its spread
-    > oui stats --all               # incognito and stopped tests too
-    > oui stats --geometry          # plus fingers, rows and hand moves
-    > oui stats --practice          # plus what -p targets, and its words
+    > oui stat -n 20 -s russian     # the last 20 Russian tests
+    > oui stat --by week            # a table of weeks, WPM plotted per week
+    > oui stat --plot ribbon        # WPM as a median and its spread
+    > oui stat --all                # incognito and stopped tests too
+    > oui stat --geometry           # plus fingers, rows and hand moves
+    > oui stat --practice           # plus what -p targets, and its words
 
 -b, --by day|week|month groups tests by calendar period (ISO weeks, in the
 time zone each test was taken in): tests, time typed, mean and best WPM and
@@ -249,7 +249,7 @@ the rolling median over a band from the lower quartile to the upper,
 reaching a fortieth of the values (two at least) either side; in colour the
 band is grey, without it the median is cut out of the band.
 
-Text-mode tests are recorded with their passage's citation, and oui stats
+Text-mode tests are recorded with their passage's citation, and oui stat
 lists the last ten under Recent texts: when, how fast, how accurate, and
 what it was. Tests it leaves out are listed all the same, marked incognito
 or stopped.
@@ -348,7 +348,7 @@ FILES
     src/reads.rs        a reading test as recorded and scored
     src/sentences.rs    where the sentences of prose end
     src/probes.rs       the sentences asked after a text
-    src/summary.rs      oui stats
+    src/summary.rs      oui stat
     src/geometry.rs     finger, hand and row per key; tallies over them
     src/fingering.rs    the fingers your timing implies
     src/config.rs       ~/.ouirc

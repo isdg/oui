@@ -1,4 +1,4 @@
-//! `oui stats`: the recorded tests as plain text in the shape of `plc stat`
+//! `oui stat`: the recorded tests as plain text in the shape of `plc stat`
 //! -- a stats block, WPM per test or per period and the recent texts, then
 //! on request heatmaps and rankings, and the fingers, rows and hand moves.
 
@@ -36,7 +36,7 @@ const SAME_FINGER_TOP: usize = 8;
 const FINGERS_LEGEND: &str = "1–4 L pinky to index   7–0 R index to pinky   \
                               ≈ move as one   ? unresolved";
 
-/// Calendar periods `oui stats --by` groups tests into.
+/// Calendar periods `oui stat --by` groups tests into.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Period {
     Day,
@@ -66,7 +66,7 @@ impl Period {
     }
 }
 
-/// How `oui stats --plot` draws WPM over time.
+/// How `oui stat --plot` draws WPM over time.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Plot {
     /// A stepped line of box-drawing characters.
@@ -79,7 +79,7 @@ pub enum Plot {
     Ribbon,
 }
 
-/// Tests `oui stats` leaves out unless asked, by why: flagged incognito,
+/// Tests `oui stat` leaves out unless asked, by why: flagged incognito,
 /// or stopped before the end, whose keys tell of a run abandoned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LeftOut {
@@ -125,7 +125,7 @@ impl std::ops::AddAssign for LeftOut {
     }
 }
 
-/// What `oui stats` shows beyond the summary, and how.
+/// What `oui stat` shows beyond the summary, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct View {
     /// The keyboard keys are placed on.

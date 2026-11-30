@@ -47,7 +47,7 @@ pub struct Record {
 #[serde(transparent)]
 pub struct Flags(BTreeSet<String>);
 
-/// Kept out of `oui stats` unless asked for, yet a test like any other.
+/// Kept out of `oui stat` unless asked for, yet a test like any other.
 pub const INCOGNITO: &str = "incognito";
 
 impl Flags {

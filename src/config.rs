@@ -10,7 +10,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::ValueEnum;
 
 use crate::extras::Extra;
-use crate::keyboard::Layout;
+use crate::keyboard::{Layout, Theme};
 use crate::words::Mode;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,6 +23,7 @@ pub struct Config {
     pub time: Option<NonZeroU64>,
     /// `None` also for `layout = auto`, which detects it from the words.
     pub layout: Option<Layout>,
+    pub theme: Option<Theme>,
 }
 
 /// `~/.ouirc`.
@@ -90,6 +91,7 @@ fn set(config: &mut Config, key: &str, value: &str) -> Result<()> {
         "time" => config.time = Some(number(value)?),
         "layout" if value == "auto" => config.layout = None,
         "layout" => config.layout = Some(choice(value)?),
+        "theme" => config.theme = Some(choice(value)?),
         _ => bail!("unknown key '{key}'"),
     }
     Ok(())
@@ -123,6 +125,7 @@ mod tests {
             plain    = true
             words    = 30
             layout   = jcuken
+            theme    = dark
         ";
         let config = parse(text).unwrap();
         assert_eq!(config.language.as_deref(), Some("russian"));
@@ -131,6 +134,7 @@ mod tests {
         assert_eq!(config.plain, Some(true));
         assert_eq!(config.words, NonZeroUsize::new(30));
         assert_eq!(config.layout, Some(Layout::Jcuken));
+        assert_eq!(config.theme, Some(Theme::Dark));
     }
 
     #[test]

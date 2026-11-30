@@ -153,7 +153,9 @@ READING THE RESULTS
     row on the wrong hand, O anything else.
   - The heatmaps shade each key's tile, one by mean latency and one by
     miss rate, white (best) to dark grey (worst); dim keys were never
-    typed. Piped, oui stat shows plc's · ░ ▒ ▓ █ after each key instead.
+    typed. On a dark terminal set theme = dark, or pass --theme dark, and
+    the greys run the other way, so the worst keys still stand out.
+    Piped, oui stat shows plc's · ░ ▒ ▓ █ after each key instead.
   - A terminal under 90 columns shows the sections one under another.
   - oui stat ranks error bigrams, the target pairs whose second key you
     missed, and slow bigrams, the pairs with the longest gap between keys.
@@ -299,6 +301,7 @@ as plcrc; flags override it. Unknown keys are errors.
     plain    = true           # as --plain; a FILE ignores it
     words    = 50             # or time = 60
     layout   = auto           # or qwerty, jcuken
+    theme    = light          # or dark: your terminal's background
 
 Your own passages for -m text go in ~/.oui/texts/<language>/*.txt,
 separated by blank lines. A line [[Author, Work (year)]] cites the passages

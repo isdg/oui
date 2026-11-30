@@ -199,11 +199,29 @@ fn ms(n: u64) -> Duration {
 /// `plc`'s shades, best to worst: the heatmap where colour is unavailable.
 pub const SHADES: [char; 5] = ['·', '░', '▒', '▓', '█'];
 
-/// Tile greys, best to worst, as 256-colour (background, foreground) pairs:
-/// white to dark, so trouble is the ink, the label black or white to stay
-/// readable.
-pub const TINTS: [(u8, u8); 5] =
-    [(255, 16), (250, 16), (245, 16), (240, 255), (236, 252)];
+/// The terminal background the heatmaps are tinted for.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    /// Dark text on a light background.
+    #[default]
+    Light,
+    /// Light text on a dark background.
+    Dark,
+}
+
+impl Theme {
+    /// Tile greys, best to worst, as 256-colour (background, foreground)
+    /// pairs: the best nearest the terminal's background, so trouble
+    /// stands out; the label black or white to stay readable.
+    pub fn tints(self) -> [(u8, u8); 5] {
+        let mut tints =
+            [(255, 16), (250, 16), (245, 16), (240, 255), (236, 252)];
+        if self == Theme::Dark {
+            tints.reverse();
+        }
+        tints
+    }
+}
 
 /// A key as drawn: its padded label and the level it is tinted by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,10 +304,11 @@ pub fn board(layout: Layout, mark: impl Fn(Key) -> char) -> Vec<String> {
 }
 
 /// Tiles as ANSI 256-colour text; untyped keys are dimmed.
-pub fn ansi(rows: &[(usize, Vec<Tile>)]) -> Vec<String> {
+pub fn ansi(rows: &[(usize, Vec<Tile>)], theme: Theme) -> Vec<String> {
+    let tints = theme.tints();
     let tile = |t: &Tile| match t.level {
         Some(l) => {
-            let (bg, fg) = TINTS[l];
+            let (bg, fg) = tints[l];
             format!("\x1b[48;5;{bg};38;5;{fg}m{}\x1b[0m", t.text)
         }
         None => format!("\x1b[2m{}\x1b[0m", t.text),
@@ -433,8 +452,11 @@ mod tests {
     fn ansi_tiles_tint_typed_keys_and_dim_the_rest() {
         let keys = BTreeMap::from([('q', tally(0, 1))]);
         let heat = heat(Layout::Qwerty, &keys);
-        let lines = ansi(&tiles(Layout::Qwerty, &heat, Measure::Errors));
+        let tiles = tiles(Layout::Qwerty, &heat, Measure::Errors);
+        let lines = ansi(&tiles, Theme::Light);
         assert!(lines[1].starts_with("  \x1b[48;5;236;38;5;252m Q \x1b[0m"));
+        let dark = ansi(&tiles, Theme::Dark);
+        assert!(dark[1].starts_with("  \x1b[48;5;255;38;5;16m Q \x1b[0m"));
         assert!(lines[1].contains("\x1b[2m W \x1b[0m"));
     }
 

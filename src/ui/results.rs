@@ -9,7 +9,7 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
 use super::{clock, lines, show, MAX_WIDTH};
-use crate::keyboard::{self, Layout, Measure};
+use crate::keyboard::{self, Layout, Measure, Theme};
 use crate::plot;
 use crate::practice::Target;
 use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
@@ -48,6 +48,7 @@ pub struct Page<'a> {
     pub spots: &'a [Target],
     pub typos: &'a Typos,
     pub layout: Layout,
+    pub theme: Theme,
     pub title: &'a str,
     pub notice: Option<&'a str>,
     pub offered: Keys,
@@ -67,8 +68,8 @@ pub fn draw(frame: &mut Frame, page: &Page) {
         lines(weak_spots(page.spots)),
         lines(wpm_plot(r, column)),
         typos(page.typos, column),
-        keyboard_lines(r, page.layout, Measure::Speed),
-        keyboard_lines(r, page.layout, Measure::Errors),
+        keyboard_lines(page, Measure::Speed),
+        keyboard_lines(page, Measure::Errors),
     ];
     let bands: Vec<&[Section]> =
         sections.chunks(if abreast { 2 } else { 1 }).collect();
@@ -239,24 +240,29 @@ fn typo(typo: &Typo, width: usize) -> Line<'static> {
 }
 
 /// The heatmap as tinted key tiles under its rule, with its legend.
-fn keyboard_lines(r: &Report, layout: Layout, measure: Measure) -> Section {
-    let heat = keyboard::heat(layout, &r.keys);
+fn keyboard_lines(page: &Page, measure: Measure) -> Section {
+    let heat = keyboard::heat(page.layout, &page.report.keys);
     let title = format!("Keyboard — {}", measure.name());
     let mut out = vec![Line::from(section(&title))];
-    for (indent, tiles) in keyboard::tiles(layout, &heat, measure) {
-        out.push(tile_line(2 + indent, &tiles));
+    for (indent, tiles) in keyboard::tiles(page.layout, &heat, measure) {
+        out.push(tile_line(2 + indent, &tiles, page.theme));
     }
     out.push(Line::default());
-    out.push(tile_line(2, &keyboard::legend(measure)));
+    out.push(tile_line(2, &keyboard::legend(measure), page.theme));
     out
 }
 
-fn tile_line(indent: usize, tiles: &[keyboard::Tile]) -> Line<'static> {
+fn tile_line(
+    indent: usize,
+    tiles: &[keyboard::Tile],
+    theme: Theme,
+) -> Line<'static> {
+    let tints = theme.tints();
     let mut spans = vec![Span::raw(" ".repeat(indent))];
     for tile in tiles {
         let style = match tile.level {
             Some(l) => {
-                let (bg, fg) = keyboard::TINTS[l];
+                let (bg, fg) = tints[l];
                 Style::new().bg(Color::Indexed(bg)).fg(Color::Indexed(fg))
             }
             None => Style::new().dim(),
@@ -445,6 +451,14 @@ mod tests {
         assert_eq!(rule("Typos", 12), "── Typos ───");
     }
 
+    #[test]
+    fn tiles_darken_with_trouble_unless_the_theme_is_dark() {
+        let worst = &keyboard::legend(Measure::Errors)[4..];
+        let bg = |theme| tile_line(0, worst, theme).spans[1].style.bg;
+        assert_eq!(bg(Theme::Light), Some(Color::Indexed(236)));
+        assert_eq!(bg(Theme::Dark), Some(Color::Indexed(255)));
+    }
+
     fn screen(width: u16, height: u16, offered: Keys) -> Vec<String> {
         let report = report();
         let spots = [spot(('q', 'u'), 2, 290, 350)];
@@ -454,6 +468,7 @@ mod tests {
             spots: &spots,
             typos: &typos,
             layout: Layout::Qwerty,
+            theme: Theme::default(),
             title: "english",
             notice: None,
             offered,

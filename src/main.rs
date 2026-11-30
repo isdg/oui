@@ -20,7 +20,7 @@ use oui::config::Config;
 use oui::external;
 use oui::extras::{Decorator, Extra};
 use oui::history::{Meta, Record, Store, INCOGNITO};
-use oui::keyboard::Layout;
+use oui::keyboard::{Layout, Theme};
 use oui::ngrams::Ngrams;
 use oui::practice::{self, Target};
 use oui::reads::ReadRecord;
@@ -60,6 +60,7 @@ Files:
                            plain    = true         # as --plain
                            words    = 50           # or time = 60
                            layout   = auto         # or qwerty, jcuken
+                           theme    = light        # or dark
 Under $OUI_HOME, default ~/.oui:
   history.jsonl          every test, keystrokes included; read by `oui stat`
                          and --practice
@@ -103,6 +104,9 @@ enum Cmd {
         /// Heatmap layout; detected from the recorded words by default.
         #[arg(short = 'k', long, value_enum)]
         layout: Option<Layout>,
+        /// The terminal's background, as for a test; ~/.ouirc defaults it.
+        #[arg(long, value_enum)]
+        theme: Option<Theme>,
         /// Group tests by day, week or month: a table of periods, and WPM
         /// plotted per period instead of per test.
         #[arg(short, long, value_enum)]
@@ -191,6 +195,10 @@ struct TestArgs {
     /// default, so Russian text gets ЙЦУКЕН.
     #[arg(short = 'k', long, value_enum)]
     layout: Option<Layout>,
+    /// The terminal's background, light (default) or dark: heatmap tiles
+    /// are tinted to stand out from it the worse the key.
+    #[arg(long, value_enum)]
+    theme: Option<Theme>,
     /// Record the tests flagged incognito: `oui stat` leaves them out,
     /// practice and -c still use them.
     #[arg(short, long, alias = "inkognito")]
@@ -598,6 +606,7 @@ impl App {
                     spots,
                     typos,
                     layout: self.run.layout,
+                    theme: self.args.theme.unwrap_or_default(),
                     title: &title,
                     notice: self.notice.as_deref(),
                     offered,
@@ -637,6 +646,7 @@ fn main() -> Result<()> {
             last,
             source,
             layout,
+            theme,
             by,
             plot,
             all,
@@ -644,8 +654,21 @@ fn main() -> Result<()> {
             geometry,
             practice,
         }) => {
-            let view =
-                View { by, plot, all, detailed, geometry, ..View::default() };
+            let theme = match theme {
+                Some(theme) => theme,
+                None => config(&oui::config::path()?, &store)?
+                    .theme
+                    .unwrap_or_default(),
+            };
+            let view = View {
+                theme,
+                by,
+                plot,
+                all,
+                detailed,
+                geometry,
+                ..View::default()
+            };
             stat(&store, last, source.as_deref(), layout, view)?;
             if practice {
                 practice_summary(&store, last, source.as_deref())?;
@@ -835,6 +858,7 @@ fn merge(cli: &TestArgs, config: &Config) -> TestArgs {
         words,
         time,
         layout: cli.layout.or(config.layout),
+        theme: cli.theme.or(config.theme),
         incognito: cli.incognito,
         resume: cli.resume,
     }
@@ -1492,6 +1516,11 @@ mod tests {
         assert_eq!(args.with, [Extra::Punctuation]);
         assert_eq!((args.words, args.time), (None, NonZeroU64::new(60)));
         assert_eq!(args.layout, Some(Layout::Jcuken));
+        assert_eq!(args.theme, None);
+        let dark = oui::config::parse("theme = dark").unwrap();
+        assert_eq!(merge(&cli(&[]), &dark).theme, Some(Theme::Dark));
+        let light = merge(&cli(&["--theme", "light"]), &dark).theme;
+        assert_eq!(light, Some(Theme::Light), "flags win");
 
         let args =
             merge(&cli(&["-l", "french", "-w", "10", "-W", "n"]), &config);
@@ -1553,13 +1582,15 @@ mod tests {
     fn stat_is_a_subcommand_that_takes_no_test_flags() {
         let parse =
             |args: &[&str]| Cli::try_parse_from([&["oui"][..], args].concat());
-        let cmd = parse(&["stat", "-n", "5", "-s", "russian"]).unwrap().cmd;
+        let args = ["stat", "-n", "5", "-s", "russian", "--theme", "dark"];
+        let cmd = parse(&args).unwrap().cmd;
         assert_eq!(
             cmd,
             Some(Cmd::Stat {
                 last: NonZeroUsize::new(5),
                 source: Some("russian".into()),
                 layout: None,
+                theme: Some(Theme::Dark),
                 by: None,
                 plot: Plot::Steps,
                 all: false,

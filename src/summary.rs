@@ -11,7 +11,7 @@ use clap::ValueEnum;
 use crate::fingering::{Fingering, Mark, Marked};
 use crate::geometry::{self, Finger, Geometry};
 use crate::history::{Meta, Record};
-use crate::keyboard::{self, Key, Layout, Measure};
+use crate::keyboard::{self, Key, Layout, Measure, Theme};
 use crate::plot;
 use crate::practice::Target;
 use crate::reads::{self, ReadRecord, PASS};
@@ -132,6 +132,8 @@ pub struct View {
     pub layout: Layout,
     /// Tints the heatmaps with ANSI.
     pub colour: bool,
+    /// The background the tints are for.
+    pub theme: Theme,
     /// Adds a table of periods and plots WPM per period, not per test.
     pub by: Option<Period>,
     /// How WPM over time is drawn.
@@ -234,9 +236,10 @@ pub fn render(records: &[Record], typed: &[Record], view: &View) -> String {
 /// Both heatmaps, then the key and bigram rankings side by side.
 fn details(all: &Report, view: &View) -> String {
     let mut out = String::new();
+    let theme = view.colour.then_some(view.theme);
     for measure in [Measure::Errors, Measure::Speed] {
         out.push('\n');
-        for line in heatmap(all, view.layout, measure, view.colour) {
+        for line in heatmap(all, view.layout, measure, theme) {
             let _ = writeln!(out, "{}", line.trim_end());
         }
     }
@@ -856,13 +859,13 @@ fn heatmap(
     r: &Report,
     layout: Layout,
     measure: Measure,
-    colour: bool,
+    colour: Option<Theme>,
 ) -> Vec<String> {
     let heat = keyboard::heat(layout, &r.keys);
     let tiles = keyboard::tiles(layout, &heat, measure);
-    let (rows, legend) = if colour {
-        let legend = keyboard::ansi(&[(0, keyboard::legend(measure))]);
-        (keyboard::ansi(&tiles), legend.concat())
+    let (rows, legend) = if let Some(theme) = colour {
+        let legend = keyboard::ansi(&[(0, keyboard::legend(measure))], theme);
+        (keyboard::ansi(&tiles, theme), legend.concat())
     } else {
         (keyboard::plain(&tiles), keyboard::plain_legend(measure))
     };
@@ -1106,8 +1109,12 @@ mod tests {
         assert!(out.contains("       A· S  D"), "{out}");
         assert!(out.contains("· clean   ░ <5%"));
         assert!(!out.contains('\x1b'), "no ANSI unless asked");
-        assert!(render_all(&records, &View { colour: true, ..detailed() })
+        let light = View { colour: true, ..detailed() };
+        assert!(render_all(&records, &light)
             .contains("\x1b[48;5;255;38;5;16m A \x1b[0m"));
+        let dark = View { theme: Theme::Dark, ..light };
+        assert!(render_all(&records, &dark)
+            .contains("\x1b[48;5;236;38;5;252m A \x1b[0m"));
     }
 
     #[test]

@@ -106,6 +106,8 @@ Three bands, top to bottom, under a one-line header:
   the available width.
 - The heatmap is one row of tiles per key row: each key's own label shaded by
   level on a five-step grey ramp, white to dark (`plc`'s fixed thresholds),
+  or dark to white under `theme = dark`: the best tile is the one nearest
+  the terminal's background, which oui is told rather than asks for,
   untyped keys dimmed, a tiled legend. Without colour (`oui stat` piped)
   each label carries `plc`'s `· ░ ▒ ▓ █` shade instead.
 

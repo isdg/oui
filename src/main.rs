@@ -20,16 +20,17 @@ use oui::config::Config;
 use oui::external;
 use oui::extras::{Decorator, Extra};
 use oui::history::{Meta, Record, Store, INCOGNITO};
-use oui::keyboard::{Layout, Measure};
+use oui::keyboard::Layout;
 use oui::ngrams::Ngrams;
 use oui::practice::{self, Target};
 use oui::reads::ReadRecord;
 use oui::session::{Input, Session};
 use oui::stats::Report;
 use oui::summary::{self, LeftOut, Period, Plot, View};
+use oui::typos::Typos;
 use oui::ui;
 use oui::ui::reader::{Reading, Scroll};
-use oui::ui::results::Keys;
+use oui::ui::results::{Keys, Page};
 use oui::words::{self, Mode, ModeParser, Source, Texts};
 
 mod read_app;
@@ -212,7 +213,10 @@ enum Screen {
     Typing(Session),
     Results {
         report: Box<Report>,
-        measure: Measure,
+        /// The test's costliest bigrams and its typos, as the results list
+        /// them.
+        spots: Vec<Target>,
+        typos: Typos,
         /// The finished test, for its text.
         session: Session,
         /// How far the text is scrolled while shown instead of the results.
@@ -436,8 +440,9 @@ impl App {
             };
             let report = Report::new(session, session.elapsed(now));
             self.screen = Screen::Results {
+                spots: practice::spots(session.log(), &report),
+                typos: Typos::new(session, self.run.layout),
                 report: Box::new(report),
-                measure: Measure::default(),
                 session: session.clone(),
                 review: None,
                 reader: None,
@@ -520,7 +525,7 @@ impl App {
                 }
                 _ => {}
             },
-            Screen::Results { measure, session, review, reader, .. } => {
+            Screen::Results { session, review, reader, .. } => {
                 let text = self.parked.as_ref().unwrap_or(&self.run);
                 match key.code {
                     KeyCode::Char('q') | KeyCode::Esc => return false,
@@ -553,7 +558,6 @@ impl App {
                         }
                     }
                     KeyCode::Char('p') => self.practise(),
-                    KeyCode::Tab => *measure = measure.toggle(),
                     _ => {}
                 }
             }
@@ -579,10 +583,8 @@ impl App {
             Screen::Results { session, review: Some(row), .. } => {
                 *row = ui::review::draw(frame, session, &title, cite, *row);
             }
-            Screen::Results { report, measure, .. } => {
-                let notice = self.notice.as_deref();
-                let (layout, measure) = (self.run.layout, *measure);
-                let keys = Keys {
+            Screen::Results { report, spots, typos, .. } => {
+                let offered = Keys {
                     resume: text.feed.resume.is_some(),
                     incognito: self.record.as_ref().map(Record::incognito),
                     read: !text.feed.reading().passages.is_empty(),
@@ -591,9 +593,16 @@ impl App {
                     Some(cite) => format!("{title} · {cite}"),
                     None => title,
                 };
-                ui::results::draw(
-                    frame, report, layout, measure, &title, notice, keys,
-                )
+                let page = Page {
+                    report,
+                    spots,
+                    typos,
+                    layout: self.run.layout,
+                    title: &title,
+                    notice: self.notice.as_deref(),
+                    offered,
+                };
+                ui::results::draw(frame, &page)
             }
         }
     }
@@ -2218,14 +2227,16 @@ mod tests {
     }
 
     #[test]
-    fn tab_toggles_the_heatmap_measure() {
-        let mut app = app("a", Limit::Words(1));
+    fn results_list_the_tests_typos() {
+        let mut app = app("ab", Limit::Words(1));
+        for key in [KeyCode::Char('x'), KeyCode::Backspace] {
+            press(&mut app, key);
+        }
         press(&mut app, KeyCode::Char('a'));
-        press(&mut app, KeyCode::Tab);
-        let Screen::Results { measure, .. } = app.screen else {
-            unreachable!()
-        };
-        assert_eq!(measure, Measure::Speed);
+        press(&mut app, KeyCode::Char('b'));
+        let Screen::Results { typos, .. } = &app.screen else { unreachable!() };
+        assert_eq!((typos.slips, typos.corrected), (1, 1));
+        assert_eq!(typos.list[0].pair, ('a', 'x'));
     }
 
     #[test]

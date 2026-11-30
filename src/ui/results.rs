@@ -1,7 +1,8 @@
-//! The results screen: a stats block and WPM plot side by side, then the key
-//! heatmap beside the rankings of weak keys and bigrams.
+//! The results screen, six sections two abreast: the numbers beside the
+//! weak spots, the pace beside the typos, a heatmap of speed beside one of
+//! errors. A narrow terminal stacks them.
 
-use ratatui::layout::{Constraint, Layout as Split};
+use ratatui::layout::{Constraint, Layout as Split, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -10,12 +11,22 @@ use ratatui::Frame;
 use super::{clock, lines, show, MAX_WIDTH};
 use crate::keyboard::{self, Layout, Measure};
 use crate::plot;
-use crate::stats::Report;
+use crate::practice::Target;
+use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
+use crate::typos::{Typo, Typos};
 
-/// Height of the WPM plot, as in `plc stat`.
-const PLOT_ROWS: usize = 8;
+/// Height of the WPM plot.
+const PLOT_ROWS: usize = 6;
 /// Entries per ranking.
 const TOP: usize = 5;
+/// Columns between two sections abreast.
+const GAP: u16 = 2;
+/// The narrowest screen that fits two heatmaps abreast.
+const ABREAST: u16 = 90;
+/// Widest a section rule runs.
+const RULE: u16 = 47;
+/// Cells of the longest weak spot's bar.
+const BAR: u128 = 8;
 
 /// The keys a results screen offers when the test allows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,52 +40,62 @@ pub struct Keys {
     pub read: bool,
 }
 
-pub fn draw(
-    frame: &mut Frame,
-    report: &Report,
-    layout: Layout,
-    measure: Measure,
-    title: &str,
-    notice: Option<&str>,
-    offered: Keys,
-) {
+/// A finished test as the results screen shows it.
+#[derive(Debug, Clone, Copy)]
+pub struct Page<'a> {
+    pub report: &'a Report,
+    /// The test's costliest bigrams, costliest first.
+    pub spots: &'a [Target],
+    pub typos: &'a Typos,
+    pub layout: Layout,
+    pub title: &'a str,
+    pub notice: Option<&'a str>,
+    pub offered: Keys,
+}
+
+type Section = Vec<Line<'static>>;
+
+pub fn draw(frame: &mut Frame, page: &Page) {
     use Constraint::{Fill, Length};
 
     let area = frame.area().centered_horizontally(Constraint::Max(MAX_WIDTH));
-    let [header, top, _, bottom, _, footer] = Split::vertical([
-        Length(1),
-        Length(12),
-        Length(1),
-        Length(14),
-        Fill(1),
-        Length(1),
-    ])
-    .areas(area);
-    let [stats, chart] = Split::horizontal([Length(41), Fill(1)]).areas(top);
-    let [board, rankings] =
-        Split::horizontal([Length(50), Fill(1)]).areas(bottom);
-    let [upper, lower] =
-        Split::vertical([Length(7), Length(6)]).areas(rankings);
-    let [keys, typos] = Split::horizontal([Fill(1), Fill(1)]).areas(upper);
-    let [errors, slow] = Split::horizontal([Fill(1), Fill(1)]).areas(lower);
+    let abreast = area.width >= ABREAST;
+    let column = if abreast { (area.width - GAP) / 2 } else { area.width };
+    let r = page.report;
+    let sections = [
+        lines(summary(r)),
+        lines(weak_spots(page.spots)),
+        lines(wpm_plot(r, column)),
+        typos(page.typos, column),
+        keyboard_lines(r, page.layout, Measure::Speed),
+        keyboard_lines(r, page.layout, Measure::Errors),
+    ];
+    let bands: Vec<&[Section]> =
+        sections.chunks(if abreast { 2 } else { 1 }).collect();
+    let height = |band: &&[Section]| {
+        let tallest = band.iter().map(Vec::len).max().unwrap_or(0);
+        Length(tallest as u16 + 1)
+    };
+    let [header, _, body, footer] =
+        Split::vertical([Length(1), Length(1), Fill(1), Length(1)]).areas(area);
+    let rows = Split::vertical(bands.iter().map(height)).split(body);
+    for (band, &row) in bands.iter().zip(rows.iter()) {
+        let cells = Split::horizontal(band.iter().map(|_| Fill(1)))
+            .spacing(GAP)
+            .split(row);
+        for (section, &cell) in band.iter().zip(cells.iter()) {
+            frame.render_widget(Paragraph::new(section.clone()), cell);
+        }
+    }
 
+    let title = page.title;
     let heading = Line::from(vec![" oui".bold(), format!(" · {title}").into()]);
     frame.render_widget(heading, header);
-    frame.render_widget(Paragraph::new(lines(summary(report))), stats);
-    frame.render_widget(
-        Paragraph::new(lines(wpm_plot(report, chart.width))),
-        chart,
-    );
-    let heat = keyboard_lines(report, layout, measure);
-    frame.render_widget(Paragraph::new(heat), board);
-    for (area, ranking) in [
-        (keys, worst_keys(report)),
-        (typos, top_typos(report)),
-        (errors, error_bigrams(report)),
-        (slow, slow_bigrams(report)),
-    ] {
-        frame.render_widget(Paragraph::new(lines(ranking)), area);
-    }
+    draw_footer(frame, footer, page);
+}
+
+fn draw_footer(frame: &mut Frame, footer: Rect, page: &Page) {
+    let offered = page.offered;
     let go_on = if offered.resume { "c continue · " } else { "" };
     let incognito = match offered.incognito {
         Some(false) => "i incognito · ",
@@ -83,21 +104,24 @@ pub fn draw(
     };
     let read = if offered.read { "O read · " } else { "" };
     let keys = format!(
-        " r new test · {go_on}p practice · tab errors/speed · o text · \
-         {read}{incognito}q quit"
+        " r new test · {go_on}p practice · o text · {read}{incognito}q quit"
     );
     frame.render_widget(Line::from(keys).dim(), footer);
-    if let Some(notice) = notice {
+    if let Some(notice) = page.notice {
         let notice = Line::from(format!("{notice} ")).red().right_aligned();
         frame.render_widget(notice, footer);
     }
 }
 
+fn section(title: &str) -> String {
+    rule(title, usize::from(RULE))
+}
+
 fn summary(r: &Report) -> Vec<String> {
-    vec![
-        rule("Results", 34),
-        format!("  WPM          : {:.0}", r.wpm),
-        format!("  Raw WPM      : {:.0}", r.raw_wpm),
+    let mut out = vec![
+        section("Results"),
+        format!("  WPM          : {:.0} · raw {:.0}", r.wpm, r.raw_wpm),
+        format!("  CPM          : {:.0}", r.wpm * CHARS_PER_WORD),
         format!(
             "  Accuracy     : {:.1}%  ({}/{} keys)",
             r.accuracy * 100.0,
@@ -106,37 +130,119 @@ fn summary(r: &Report) -> Vec<String> {
         ),
         format!("  Time         : {}", clock(r.elapsed)),
         format!("  Words        : {} / {} correct", r.correct_words, r.words),
-    ]
+    ];
+    if let Some(rhythm) = rhythm(&r.rhythm) {
+        out.push(format!("  Rhythm       : {rhythm}"));
+    }
+    out
+}
+
+/// The mean clean gap between keys, its deviation and their ratio.
+pub fn rhythm(rhythm: &Rhythm) -> Option<String> {
+    let (mean, deviation) = (rhythm.mean()?, rhythm.deviation()?);
+    let variation = rhythm.variation().unwrap_or(0.0) * 100.0;
+    Some(format!(
+        "{} ms ± {} ms  ({variation:.0}% variation)",
+        mean.as_millis(),
+        deviation.as_millis()
+    ))
+}
+
+/// The costliest bigrams: misses, mean clean gap, and the time lost as a
+/// number and as a bar against the costliest.
+fn weak_spots(spots: &[Target]) -> Vec<String> {
+    let mut out = vec![section("Weak spots — time lost")];
+    let Some(worst) = spots.first().map(|t| t.cost.as_millis().max(1)) else {
+        out.push(" (none)".to_string());
+        return out;
+    };
+    out.push("  #  pair  missed  mean     lost".to_string());
+    for (i, spot) in spots.iter().take(TOP).enumerate() {
+        let (a, b) = spot.bigram;
+        let tally = spot.tally;
+        let missed = format!("{}/{}", tally.misses, tally.attempts());
+        let mean = match tally.mean_latency() {
+            Some(mean) => format!("{} ms", mean.as_millis()),
+            None => "—".to_string(),
+        };
+        let cells = (spot.cost.as_millis() * BAR).div_ceil(worst) as usize;
+        out.push(format!(
+            "  {}  {}{}    {missed:<6}  {mean:<7}  {:.1} s  {}",
+            i + 1,
+            show(a),
+            show(b),
+            spot.cost.as_secs_f64(),
+            "█".repeat(cells)
+        ));
+    }
+    out
 }
 
 fn wpm_plot(r: &Report, width: u16) -> Vec<String> {
+    let mut out = vec![section("Pace — wpm, 5 s window")];
     let peak = r.timeline.iter().copied().fold(0.0, f64::max).round() as u64;
     let label = peak.max(1).to_string().len() + 2;
-    let mut out =
-        vec![format!("{}wpm — 5 s window", " ".repeat(label)), String::new()];
     let cols = usize::from(width).saturating_sub(label + 1);
     if r.timeline.is_empty() || cols == 0 {
-        out.push(format!("{}(no data)", " ".repeat(label)));
+        out.push(" (no data)".to_string());
         return out;
     }
     let samples = plot::resample(&r.timeline, cols);
     let values: Vec<u64> = samples.iter().map(|v| v.round() as u64).collect();
     let max = values.iter().copied().max().unwrap_or(0);
-    out.extend(plot::line_chart(max, PLOT_ROWS, &values, &|v| v.to_string()));
+    let min = values.iter().copied().min().unwrap_or(0);
+    let fmt = |v: u64| v.to_string();
+    out.extend(plot::line_chart_from(min, max, PLOT_ROWS, &values, &fmt));
     let secs_per_col = r.timeline.len() as f64 / values.len() as f64;
     out.push(plot::axis(label, values.len(), secs_per_col));
     out
 }
 
-/// The heatmap as tinted key tiles under a title, with its legend.
-fn keyboard_lines(
-    r: &Report,
-    layout: Layout,
-    measure: Measure,
-) -> Vec<Line<'static>> {
+/// The most frequent typos, one a row: the pair, its count, the cause's
+/// letter, then as many of its words as `width` holds.
+fn typos(typos: &Typos, width: u16) -> Section {
+    let width = usize::from(width.min(RULE));
+    if typos.slips == 0 {
+        return lines(vec![rule("Typos", width), " (none)".to_string()]);
+    }
+    let fixed = format!(" {} of {} corrected", typos.corrected, typos.slips);
+    let head = rule("Typos", width.saturating_sub(fixed.chars().count()));
+    let mut out = vec![Line::from(format!("{head}{fixed}"))];
+    out.extend(typos.list.iter().take(TOP).map(|t| typo(t, width)));
+    out
+}
+
+fn typo(typo: &Typo, width: usize) -> Line<'static> {
+    let (want, got) = typo.pair;
+    let count = format!("×{}", typo.count);
+    let code = typo.cause.code();
+    let head = format!("  {}→{}  {count:<3}  {code} ", show(want), show(got));
+    let mut used = head.chars().count();
+    let mut spans = vec![Span::raw(head)];
+    for (i, (word, input)) in typo.words.iter().enumerate() {
+        let between = if i == 0 { " " } else { " · " };
+        let cells = [between, word, " ", input];
+        let cost: usize = cells.iter().map(|s| s.chars().count()).sum();
+        if i > 0 && used + cost > width {
+            break;
+        }
+        used += cost;
+        let slip = if got == ' ' { None } else { input.chars().last() };
+        let kept = input.len() - slip.map_or(0, char::len_utf8);
+        spans.push(Span::raw(between));
+        spans.push(Span::raw(word.clone()).dim());
+        spans.push(Span::raw(format!(" {}", &input[..kept])));
+        spans
+            .extend(slip.map(|c| Span::raw(c.to_string()).bold().underlined()));
+    }
+    Line::from(spans)
+}
+
+/// The heatmap as tinted key tiles under its rule, with its legend.
+fn keyboard_lines(r: &Report, layout: Layout, measure: Measure) -> Section {
     let heat = keyboard::heat(layout, &r.keys);
-    let title = format!("  keyboard — {}", measure.name());
-    let mut out = vec![Line::from(title), Line::default()];
+    let title = format!("Keyboard — {}", measure.name());
+    let mut out = vec![Line::from(section(&title))];
     for (indent, tiles) in keyboard::tiles(layout, &heat, measure) {
         out.push(tile_line(2 + indent, &tiles));
     }
@@ -209,11 +315,16 @@ pub fn rule(title: &str, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    use ratatui::style::Modifier;
 
     use super::*;
+    use crate::session::{Input, Session};
     use crate::stats::Tally;
     use crate::ui::render;
+
+    const MS: Duration = Duration::from_millis(1);
 
     fn report() -> Report {
         let tally = |hits, misses| Tally { hits, misses, ..Tally::default() };
@@ -234,21 +345,58 @@ mod tests {
         }
     }
 
+    fn spot(bigram: (char, char), misses: u32, ms: u32, cost: u32) -> Target {
+        let tally = Tally { hits: 4, misses, timed: 4, latency: MS * ms * 4 };
+        Target { bigram, tally, cost: MS * cost }
+    }
+
+    fn typed(words: &[&str], keys: &str) -> Typos {
+        let words = words.iter().map(|w| w.to_string()).collect();
+        let mut session = Session::new(words, None);
+        for c in keys.chars() {
+            let input = match c {
+                '<' => Input::Backspace,
+                c => Input::Char(c),
+            };
+            session.apply(input, Instant::now());
+        }
+        Typos::new(&session, Layout::Qwerty)
+    }
+
+    fn text(line: &Line) -> String {
+        line.spans.iter().map(|s| s.content.as_ref()).collect()
+    }
+
     #[test]
     fn summary_aligns_label_value_rows() {
         let lines = summary(&report());
-        assert_eq!(lines[1], "  WPM          : 64");
+        assert_eq!(lines[1], "  WPM          : 64 · raw 71");
+        assert_eq!(lines[2], "  CPM          : 321");
         assert_eq!(lines[3], "  Accuracy     : 96.8%  (301/311 keys)");
         assert_eq!(lines[4], "  Time         : 0:47");
         assert_eq!(lines[5], "  Words        : 48 / 50 correct");
+        assert_eq!(lines.len(), 6, "no rhythm without timed keys");
+    }
+
+    #[test]
+    fn weak_spots_list_cost_with_a_bar_against_the_worst() {
+        let spots =
+            [spot((' ', 't'), 0, 380, 1400), spot(('q', 'u'), 2, 290, 350)];
+        let lines = weak_spots(&spots);
+        assert_eq!(lines[2], "  1  ␣t    0/4     380 ms   1.4 s  ████████");
+        assert_eq!(lines[3], "  2  qu    2/6     290 ms   0.3 s  ██");
+        let none = Tally { misses: 1, ..Tally::default() };
+        let untimed = Target { bigram: ('a', 'b'), tally: none, cost: MS };
+        assert!(weak_spots(&[untimed])[2].contains("1/1     —"));
+        assert_eq!(weak_spots(&[])[1], " (none)");
     }
 
     #[test]
     fn plot_spans_the_timeline_with_an_axis() {
-        let lines = wpm_plot(&report(), 60);
-        assert_eq!(lines.len(), 2 + PLOT_ROWS + 2);
-        assert!(lines[2].starts_with("86 ┼"));
-        assert!(lines[2].ends_with('─') || lines[2].ends_with('╭'));
+        let lines = wpm_plot(&report(), 52);
+        assert_eq!(lines.len(), 1 + PLOT_ROWS + 2);
+        assert!(lines[1].starts_with("86 ┼"));
+        assert!(lines[1].ends_with('─') || lines[1].ends_with('╭'));
         assert!(lines.last().unwrap().contains("10"));
     }
 
@@ -256,6 +404,35 @@ mod tests {
     fn plot_without_samples_says_so() {
         let empty = Report::default();
         assert_eq!(wpm_plot(&empty, 60).last().unwrap().trim(), "(no data)");
+    }
+
+    #[test]
+    fn typos_show_count_cause_and_the_words_that_fit() {
+        let found =
+            typed(&["pour", "vous", "tout", "do"], "piur vius tiut k<do");
+        let section = typos(&found, 49);
+        let head = text(&section[0]);
+        assert!(head.starts_with("── Typos ───"), "{head}");
+        assert!(head.ends_with("── 1 of 4 corrected"), "{head}");
+        assert_eq!(head.chars().count(), 47);
+        assert_eq!(
+            text(&section[1]),
+            "  o→i  ×3   A  pour pi · vous vi · tout ti"
+        );
+        assert_eq!(text(&section[2]), "  d→k  ×1   M  do k");
+        let wrong = section[1].spans.last().unwrap();
+        assert_eq!(wrong.content, "i");
+        assert!(wrong.style.add_modifier.contains(Modifier::UNDERLINED));
+        let narrow = text(&typos(&found, 36)[1]);
+        assert_eq!(narrow, "  o→i  ×3   A  pour pi · vous vi");
+    }
+
+    #[test]
+    fn a_space_typed_early_has_no_wrong_letter_to_mark() {
+        let found = typed(&["as", "ox"], "a ");
+        let section = typos(&found, 49);
+        assert_eq!(text(&section[1]), "  s→␣  ×1   N  as a");
+        assert_eq!(text(&typos(&Typos::default(), 49)[1]), " (none)");
     }
 
     #[test]
@@ -268,34 +445,74 @@ mod tests {
         assert_eq!(rule("Typos", 12), "── Typos ───");
     }
 
-    #[test]
-    fn screen_shows_every_section() {
-        let draw = |keys: Keys| {
-            let (layout, measure) = (Layout::Qwerty, Measure::Speed);
-            let rows = render(100, 30, |f| {
-                draw(f, &report(), layout, measure, "english", None, keys)
-            });
-            rows.join("\n")
+    fn screen(width: u16, height: u16, offered: Keys) -> Vec<String> {
+        let report = report();
+        let spots = [spot(('q', 'u'), 2, 290, 350)];
+        let typos = typed(&["pour"], "pi");
+        let page = Page {
+            report: &report,
+            spots: &spots,
+            typos: &typos,
+            layout: Layout::Qwerty,
+            title: "english",
+            notice: None,
+            offered,
         };
+        render(width, height, |f| draw(f, &page))
+    }
+
+    #[test]
+    fn footer_offers_what_the_test_allows() {
+        let footer = |keys| screen(100, 30, keys).pop().unwrap();
         let all =
-            draw(Keys { resume: true, incognito: Some(false), read: true });
-        assert!(all.contains("r new test · c continue · p practice"));
+            footer(Keys { resume: true, incognito: Some(false), read: true });
+        assert!(all.contains("r new test · c continue · p practice · o text"));
         assert!(all.contains("o text · O read · i incognito · q quit"));
-        let out = draw(Keys { incognito: Some(true), ..Keys::default() });
+        let out = footer(Keys { incognito: Some(true), ..Keys::default() });
         assert!(out.contains("o text · i count · q quit"), "{out}");
-        let screen = draw(Keys::default());
-        assert!(!screen.contains("continue"), "{screen}");
-        assert!(screen.contains("o text · q quit"), "{screen}");
-        for needle in [
-            "oui · english",
-            "WPM          : 64",
-            "wpm — 5 s window",
-            "keyboard — speed",
-            "── Worst keys",
-            "── Slow bigrams",
-            "tab errors/speed",
-        ] {
-            assert!(screen.contains(needle), "missing {needle:?}\n{screen}");
+        let bare = footer(Keys::default());
+        assert!(bare.contains("p practice · o text · q quit"), "{bare}");
+    }
+
+    #[test]
+    fn sections_sit_two_abreast_under_aligned_rules() {
+        let rows = screen(100, 30, Keys::default());
+        let at = |needle: &str| {
+            let row = rows.iter().position(|r| r.contains(needle));
+            let col = row.and_then(|y| rows[y].find(needle));
+            row.zip(col).unwrap_or_else(|| panic!("no {needle}: {rows:#?}"))
+        };
+        assert!(rows[0].contains("oui · english"));
+        let pairs = [
+            ("── Results", "── Weak spots"),
+            ("── Pace", "── Typos"),
+            ("── Keyboard — speed", "── Keyboard — errors"),
+        ];
+        let mut last = 0;
+        for (left, right) in pairs {
+            let ((row, col), (beside, across)) = (at(left), at(right));
+            assert_eq!((row, col), (beside, 0), "{left} beside {right}");
+            assert!(across > 50 && row > last, "{right} at {across}");
+            last = row;
         }
+        assert!(at(" clean ").0 < rows.len() - 1, "legends above the footer");
+    }
+
+    #[test]
+    fn a_narrow_screen_stacks_the_sections() {
+        let rows = screen(80, 70, Keys::default());
+        let row = |needle: &str| {
+            rows.iter().position(|r| r.starts_with(needle)).unwrap()
+        };
+        let order = [
+            "── Results",
+            "── Weak spots",
+            "── Pace",
+            "── Typos",
+            "── Keyboard — speed",
+            "── Keyboard — errors",
+        ];
+        let at: Vec<usize> = order.into_iter().map(row).collect();
+        assert!(at.is_sorted(), "{at:?}");
     }
 }

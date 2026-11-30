@@ -15,7 +15,7 @@ use crate::keyboard::{self, Key, Layout, Measure};
 use crate::plot;
 use crate::practice::Target;
 use crate::reads::{self, ReadRecord, PASS};
-use crate::stats::{self, Report, Rhythm, Tally, CHARS_PER_WORD};
+use crate::stats::{self, Report, Tally, CHARS_PER_WORD};
 use crate::ui::{results, show};
 
 /// Widest the per-test plot grows before neighbouring tests are averaged.
@@ -193,7 +193,7 @@ pub fn render(records: &[Record], typed: &[Record], view: &View) -> String {
         all.hits,
         all.keystrokes
     );
-    if let Some(rhythm) = rhythm(&all.rhythm) {
+    if let Some(rhythm) = results::rhythm(&all.rhythm) {
         let _ = writeln!(out, "     Rhythm       : {rhythm}");
     }
 
@@ -284,16 +284,6 @@ fn recent_texts(records: &[Record]) -> String {
 }
 
 /// Mean latency, its spread, and the spread as a share of the mean.
-fn rhythm(rhythm: &Rhythm) -> Option<String> {
-    let (mean, deviation) = (rhythm.mean()?, rhythm.deviation()?);
-    let variation = rhythm.variation().unwrap_or(0.0) * 100.0;
-    Some(format!(
-        "{} ms ± {} ms  ({variation:.0}% variation)",
-        mean.as_millis(),
-        deviation.as_millis()
-    ))
-}
-
 fn geometry_tables(r: &Report, layout: Layout) -> String {
     let g = Geometry::new(layout, r);
     let named = |name: &str, t: &Tally| (name.to_string(), *t);

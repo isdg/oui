@@ -154,13 +154,6 @@ pub enum Measure {
 }
 
 impl Measure {
-    pub fn toggle(self) -> Self {
-        match self {
-            Measure::Errors => Measure::Speed,
-            Measure::Speed => Measure::Errors,
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Measure::Errors => "errors",

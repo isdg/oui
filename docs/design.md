@@ -89,7 +89,7 @@ Three bands, top to bottom, under a one-line header:
   start, `─ │ ╭ ╮ ╰ ╯` joins, a right-aligned label on every row, `┼ ┤ └`
   axis, eight rows tall. Samples are resampled to the available width.
 - The heatmap is one row of tiles per key row: each key's own label shaded by
-  level on a five-step grey ramp, dark to white (`plc`'s fixed thresholds),
+  level on a five-step grey ramp, white to dark (`plc`'s fixed thresholds),
   untyped keys dimmed, a tiled legend. Without colour (`oui stat` piped)
   each label carries `plc`'s `· ░ ▒ ▓ █` shade instead.
 

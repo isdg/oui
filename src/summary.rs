@@ -1117,7 +1117,7 @@ mod tests {
         assert!(out.contains("· clean   ░ <5%"));
         assert!(!out.contains('\x1b'), "no ANSI unless asked");
         assert!(render_all(&records, &View { colour: true, ..detailed() })
-            .contains("\x1b[48;5;236;38;5;252m A \x1b[0m"));
+            .contains("\x1b[48;5;255;38;5;16m A \x1b[0m"));
     }
 
     #[test]

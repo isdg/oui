@@ -207,9 +207,10 @@ fn ms(n: u64) -> Duration {
 pub const SHADES: [char; 5] = ['·', '░', '▒', '▓', '█'];
 
 /// Tile greys, best to worst, as 256-colour (background, foreground) pairs:
-/// dark to white like `·` to `█`, the label white or black to stay readable.
+/// white to dark, so trouble is the ink, the label black or white to stay
+/// readable.
 pub const TINTS: [(u8, u8); 5] =
-    [(236, 252), (240, 255), (245, 16), (250, 16), (255, 16)];
+    [(255, 16), (250, 16), (245, 16), (240, 255), (236, 252)];
 
 /// A key as drawn: its padded label and the level it is tinted by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -440,7 +441,7 @@ mod tests {
         let keys = BTreeMap::from([('q', tally(0, 1))]);
         let heat = heat(Layout::Qwerty, &keys);
         let lines = ansi(&tiles(Layout::Qwerty, &heat, Measure::Errors));
-        assert!(lines[1].starts_with("  \x1b[48;5;255;38;5;16m Q \x1b[0m"));
+        assert!(lines[1].starts_with("  \x1b[48;5;236;38;5;252m Q \x1b[0m"));
         assert!(lines[1].contains("\x1b[2m W \x1b[0m"));
     }
 

@@ -140,8 +140,8 @@ READING THE RESULTS
     counts corrected mistakes too.
   - The plot is WPM over a trailing five-second window, so slowdowns show
     instead of averaging away.
-  - The heatmap shades each key's tile by miss rate or by mean latency, dark
-    grey (best) to white (worst); dim keys were never typed. Piped,
+  - The heatmap shades each key's tile by miss rate or by mean latency,
+    white (best) to dark grey (worst); dim keys were never typed. Piped,
     oui stat shows plc's · ░ ▒ ▓ █ after each key instead.
   - Error bigrams are the target pairs whose second key you missed; slow
     bigrams the pairs with the longest gap between keys. ␣ marks a word

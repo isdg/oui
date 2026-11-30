@@ -514,5 +514,6 @@ mod tests {
         ];
         let at: Vec<usize> = order.into_iter().map(row).collect();
         assert!(at.is_sorted(), "{at:?}");
+        assert_eq!(screen(8, 2, Keys::default()).len(), 2, "cut, not a panic");
     }
 }

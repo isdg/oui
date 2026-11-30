@@ -54,26 +54,37 @@ pub fn vocabulary(language: &str, texts: &Path) -> Result<Vec<String>> {
 pub fn targets(records: &[Record], vocabulary: &[String]) -> Vec<Target> {
     let reports: Vec<Report> = records.iter().map(Record::report).collect();
     let logs: Vec<Vec<Keystroke>> = records.iter().map(Record::log).collect();
-    let (start, rest) = baselines(&logs);
+    let logs: Vec<&[Keystroke]> = logs.iter().map(Vec::as_slice).collect();
     let held: BTreeSet<(char, char)> =
         vocabulary.iter().flat_map(|w| pairs(w)).collect();
+    let mut ranked = costly(&stats::combine(&reports), baselines(&logs));
+    ranked.retain(|t| held.contains(&t.bigram));
+    pick(ranked, &marked(records, &logs))
+}
+
+/// The bigrams that cost one test time, costliest first, against the test's
+/// own baselines: those it missed, or timed [`stats::MIN_TIMED`] times.
+pub fn spots(log: &[Keystroke], report: &Report) -> Vec<Target> {
+    let mut spots = costly(report, baselines(&[log]));
+    spots.retain(|t| t.tally.misses > 0 || t.tally.timed >= stats::MIN_TIMED);
+    spots
+}
+
+/// The bigrams of `report` that cost time, costliest first.
+fn costly(report: &Report, (start, rest): (Duration, Duration)) -> Vec<Target> {
     let cost = |(a, _): (char, char), t: &Tally| {
         let base = if a == ' ' { start } else { rest };
         t.latency.saturating_sub(base * t.timed) + base * MISS * t.misses
     };
-    let mut ranked: Vec<Target> = stats::combine(&reports)
-        .bigrams
-        .into_iter()
-        .filter(|(b, _)| held.contains(b))
-        .map(|(bigram, tally)| Target {
-            bigram,
-            tally,
-            cost: cost(bigram, &tally),
-        })
-        .filter(|t| !t.cost.is_zero())
-        .collect();
+    let bigrams = report.bigrams.iter().map(|(&bigram, &tally)| Target {
+        bigram,
+        tally,
+        cost: cost(bigram, &tally),
+    });
+    let mut ranked: Vec<Target> =
+        bigrams.filter(|t| !t.cost.is_zero()).collect();
     ranked.sort_by_key(|t| Reverse(t.cost));
-    pick(ranked, &marked(records, &logs))
+    ranked
 }
 
 /// The `n` words of `vocabulary` with the most target cost per keystroke,
@@ -122,7 +133,7 @@ fn pick(ranked: Vec<Target>, marked: &BTreeSet<(char, char)>) -> Vec<Target> {
 
 /// The baselines: the median clean gap starting a word, and that of any
 /// other bigram.
-fn baselines(logs: &[Vec<Keystroke>]) -> (Duration, Duration) {
+fn baselines(logs: &[&[Keystroke]]) -> (Duration, Duration) {
     let (mut start, mut rest) = (Vec::new(), Vec::new());
     for log in logs {
         for (i, k) in log.iter().enumerate() {
@@ -138,16 +149,13 @@ fn baselines(logs: &[Vec<Keystroke>]) -> (Duration, Duration) {
 
 /// Both orders of the pairs behind each key's moved or as-one mark, per
 /// layout the records were typed on.
-fn marked(
-    records: &[Record],
-    logs: &[Vec<Keystroke>],
-) -> BTreeSet<(char, char)> {
+fn marked(records: &[Record], logs: &[&[Keystroke]]) -> BTreeSet<(char, char)> {
     let mut out = BTreeSet::new();
     for &layout in Layout::value_variants() {
         let on = records.iter().zip(logs);
         let logs = on
             .filter(|(r, _)| r.meta.layout == layout.name())
-            .map(|(_, log)| log.as_slice());
+            .map(|(_, log)| *log);
         let Some(fingering) = Fingering::infer(layout, logs) else {
             continue;
         };
@@ -260,6 +268,24 @@ mod tests {
     }
 
     #[test]
+    fn spots_are_one_tests_misses_and_repeated_slow_bigrams() {
+        let log = log(&[
+            ("ab", 100, 10),
+            ("qu", 400, 2),
+            ("zx", 900, 1),
+            ("th", 0, 1),
+        ]);
+        let elapsed = log.last().unwrap().at;
+        let report = Report::from_parts(&log, &[], &[], elapsed);
+        assert_eq!(
+            costs(&spots(&log, &report)),
+            [("qu".into(), 600), ("th".into(), 300)],
+            "a pair timed once is no evidence"
+        );
+        assert!(spots(&[], &Report::default()).is_empty());
+    }
+
+    #[test]
     fn bigrams_no_word_holds_are_no_target() {
         let log = log(&[("ab", 100, 10), ("x,", 900, 10)]);
         let targets = targets(&[record(Layout::Qwerty, &log)], &owned(&["x"]));
@@ -307,8 +333,7 @@ mod tests {
             [("mb", 234, 17), ("ub", 209, 17), ("bu", 200, 3), ("be", 100, 52)];
         let log = log(&[&steady[..], &moved].concat());
         let records = [record(Layout::Qwerty, &log)];
-        let logs = [log];
-        let marked = marked(&records, &logs);
+        let marked = marked(&records, &[&log]);
         let want = [('b', 'm'), ('b', 'u'), ('m', 'b'), ('u', 'b')];
         assert_eq!(marked.into_iter().collect::<Vec<_>>(), want);
 

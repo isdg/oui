@@ -18,6 +18,12 @@ ratatui = "0.30"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["event"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", features = ["event", "pty", "termios"] }
+
 [profile.release]
 opt-level = 2
 strip = true

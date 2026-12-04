@@ -33,6 +33,7 @@ use oui::ui::reader::{Reading, Scroll};
 use oui::ui::results::{Keys, Page};
 use oui::words::{self, Mode, ModeParser, Source, Texts};
 
+mod hangup;
 mod read_app;
 
 use read_app::ReadArgs;
@@ -723,6 +724,7 @@ fn main() -> Result<()> {
             if let Some(at) = start {
                 app.begin(at);
             }
+            hangup::watch().context("watching the terminal")?;
             ratatui::run(|terminal| run(terminal, app))
         }
     }

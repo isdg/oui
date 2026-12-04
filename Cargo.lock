@@ -913,6 +913,7 @@ dependencies = [
  "clap",
  "fastrand",
  "ratatui",
+ "rustix",
  "serde",
  "serde_json",
 ]

@@ -469,6 +469,7 @@ pub fn run(
     store: Store,
 ) -> Result<()> {
     let app = App::new(args, language, Some(store))?;
+    crate::hangup::watch().context("watching the terminal")?;
     ratatui::run(|terminal| event_loop(terminal, app))
 }
 

@@ -20,6 +20,18 @@ pub enum Cause {
 }
 
 impl Cause {
+    pub const ALL: [Cause; 4] =
+        [Cause::Adjacent, Cause::Next, Cause::Mirror, Cause::Other];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Cause::Adjacent => "adjacent",
+            Cause::Next => "next",
+            Cause::Mirror => "mirror",
+            Cause::Other => "other",
+        }
+    }
+
     pub fn code(self) -> char {
         match self {
             Cause::Adjacent => 'A',

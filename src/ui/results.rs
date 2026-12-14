@@ -18,7 +18,7 @@ use crate::pace::{self, Letter};
 use crate::plot;
 use crate::practice::Target;
 use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
-use crate::typos::{Typo, Typos};
+use crate::typos::{Cause, Typo, Typos};
 use crate::versus::{Past, Versus};
 
 /// Height of each band of the pace plot.
@@ -317,8 +317,9 @@ fn letter(letter: &Letter) -> Span<'static> {
     }
 }
 
-/// The most frequent typos, one a row: the pair, its count, the cause's
-/// letter, then as many of its words as `width` holds.
+/// The most frequent typos, one a row under a header: the pair, its
+/// count, the cause's letter, then as many of its words as `width` holds;
+/// a legend of the causes under them.
 fn typos(typos: &Typos, width: u16) -> Section {
     let width = usize::from(width.min(RULE));
     if typos.slips == 0 {
@@ -327,7 +328,10 @@ fn typos(typos: &Typos, width: u16) -> Section {
     let fixed = format!(" {} of {} corrected", typos.corrected, typos.slips);
     let head = rule("Typos", width.saturating_sub(fixed.chars().count()));
     let mut out = vec![Line::from(format!("{head}{fixed}"))];
+    out.push(Line::from("  pair ×  why  word typed"));
     out.extend(typos.list.iter().take(TOP).map(|t| typo(t, width)));
+    let causes = Cause::ALL.map(|c| format!("{} {}", c.code(), c.name()));
+    out.push(Line::from(format!("  why: {}", causes.join(" · "))));
     out
 }
 
@@ -619,15 +623,20 @@ mod tests {
         assert!(head.starts_with("── Typos ───"), "{head}");
         assert!(head.ends_with("── 1 of 4 corrected"), "{head}");
         assert_eq!(head.chars().count(), 47);
+        assert_eq!(text(&section[1]), "  pair ×  why  word typed");
         assert_eq!(
-            text(&section[1]),
+            text(&section[2]),
             "  o→i  ×3   A  pour pi · vous vi · tout ti"
         );
-        assert_eq!(text(&section[2]), "  d→k  ×1   M  do k");
-        let wrong = section[1].spans.last().unwrap();
+        assert_eq!(text(&section[3]), "  d→k  ×1   M  do k");
+        assert_eq!(
+            text(section.last().unwrap()),
+            "  why: A adjacent · N next · M mirror · O other"
+        );
+        let wrong = section[2].spans.last().unwrap();
         assert_eq!(wrong.content, "i");
         assert!(wrong.style.add_modifier.contains(Modifier::UNDERLINED));
-        let narrow = text(&typos(&found, 36)[1]);
+        let narrow = text(&typos(&found, 36)[2]);
         assert_eq!(narrow, "  o→i  ×3   A  pour pi · vous vi");
     }
 
@@ -635,7 +644,7 @@ mod tests {
     fn a_space_typed_early_has_no_wrong_letter_to_mark() {
         let found = typed(&["as", "ox"], "a ");
         let section = typos(&found, 49);
-        assert_eq!(text(&section[1]), "  s→␣  ×1   N  as a");
+        assert_eq!(text(&section[2]), "  s→␣  ×1   N  as a");
         assert_eq!(text(&typos(&Typos::default(), 49)[1]), " (none)");
     }
 

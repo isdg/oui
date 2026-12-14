@@ -22,6 +22,7 @@ use oui::extras::{Decorator, Extra};
 use oui::history::{Meta, Record, Store, INCOGNITO};
 use oui::keyboard::{Layout, Theme};
 use oui::ngrams::Ngrams;
+use oui::pace;
 use oui::practice::{self, Target};
 use oui::reads::ReadRecord;
 use oui::session::{Input, Session};
@@ -600,7 +601,8 @@ impl App {
             Screen::Results { session, review: Some(row), .. } => {
                 *row = ui::review::draw(frame, session, &title, cite, *row);
             }
-            Screen::Results { report, spots, typos, .. } => {
+            Screen::Results { report, spots, typos, session, .. } => {
+                let letters = pace::letters(session);
                 let offered = Keys {
                     resume: text.feed.resume.is_some(),
                     incognito: self.record.as_ref().map(Record::incognito),
@@ -612,6 +614,7 @@ impl App {
                 };
                 let page = Page {
                     report,
+                    letters: &letters,
                     spots,
                     typos,
                     layout: self.run.layout,

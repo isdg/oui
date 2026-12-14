@@ -1,6 +1,8 @@
-//! The results screen, six sections two abreast: the numbers beside the
-//! weak spots, the pace beside the typos, a heatmap of speed beside one of
-//! errors. A narrow terminal stacks them.
+//! The results screen: the numbers, then the pace along the text across
+//! the screen, then two abreast the weak spots beside the typos and a
+//! heatmap of speed beside one of errors. A narrow terminal stacks them.
+
+use std::ops::Range;
 
 use ratatui::layout::{Constraint, Layout as Split, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -10,13 +12,16 @@ use ratatui::Frame;
 
 use super::{clock, lines, show, MAX_WIDTH};
 use crate::keyboard::{self, Layout, Measure, Theme};
+use crate::pace::{self, Letter};
 use crate::plot;
 use crate::practice::Target;
 use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
 use crate::typos::{Typo, Typos};
 
-/// Height of the WPM plot.
-const PLOT_ROWS: usize = 6;
+/// Height of each band of the pace plot.
+const PACE_ROWS: usize = 4;
+/// Letters the pace is taken over.
+const WINDOW: usize = 6;
 /// Entries per ranking.
 const TOP: usize = 5;
 /// Columns between two sections abreast.
@@ -44,6 +49,8 @@ pub struct Keys {
 #[derive(Debug, Clone, Copy)]
 pub struct Page<'a> {
     pub report: &'a Report,
+    /// The text as typed, for the pace along it.
+    pub letters: &'a [Letter],
     /// The test's costliest bigrams, costliest first.
     pub spots: &'a [Target],
     pub typos: &'a Typos,
@@ -65,25 +72,31 @@ pub fn draw(frame: &mut Frame, page: &Page) {
     let area = frame.area().centered_horizontally(Constraint::Max(MAX_WIDTH));
     let abreast = area.width >= ABREAST;
     let column = if abreast { (area.width - GAP) / 2 } else { area.width };
-    let r = page.report;
-    let sections = [
-        lines(summary(r)),
+    let per = if abreast { 2 } else { 1 };
+    let bands = |sections: Vec<Section>| -> Vec<Vec<Section>> {
+        let bands = sections.chunks(per).map(<[Section]>::to_vec);
+        bands.filter(|band| band.iter().any(|s| !s.is_empty())).collect()
+    };
+    let head = bands(vec![lines(summary(page.report)), Section::new()]);
+    let tail = bands(vec![
         lines(weak_spots(page.spots)),
-        lines(wpm_plot(r, column)),
         typos(page.typos, column),
         keyboard_lines(page, Measure::Speed),
         keyboard_lines(page, Measure::Errors),
-    ];
-    let bands: Vec<&[Section]> =
-        sections.chunks(if abreast { 2 } else { 1 }).collect();
-    let height = |band: &&[Section]| {
-        let tallest = band.iter().map(Vec::len).max().unwrap_or(0);
-        Length(tallest as u16 + 1)
+    ]);
+    let height = |band: &Vec<Section>| {
+        band.iter().map(Vec::len).max().unwrap_or(0) as u16 + 1
     };
     let [header, flag, body, footer] =
         Split::vertical([Length(1), Length(1), Fill(1), Length(1)]).areas(area);
-    let rows = Split::vertical(bands.iter().map(height)).split(body);
-    for (band, &row) in bands.iter().zip(rows.iter()) {
+    let used: u16 = head.iter().chain(&tail).map(height).sum();
+    let room = usize::from(body.height.saturating_sub(used + 2));
+    let pace = pace_plot(page.letters, area.width, room);
+    let mut all = head;
+    all.push(vec![pace]);
+    all.extend(tail);
+    let rows = Split::vertical(all.iter().map(|b| Length(height(b))));
+    for (band, &row) in all.iter().zip(rows.split(body).iter()) {
         let cells = Split::horizontal(band.iter().map(|_| Fill(1)))
             .spacing(GAP)
             .split(row);
@@ -185,24 +198,76 @@ fn weak_spots(spots: &[Target]) -> Vec<String> {
     out
 }
 
-fn wpm_plot(r: &Report, width: u16) -> Vec<String> {
-    let mut out = vec![section("Pace — wpm, 5 s window")];
-    let peak = r.timeline.iter().copied().fold(0.0, f64::max).round() as u64;
-    let label = peak.max(1).to_string().len() + 2;
-    let cols = usize::from(width).saturating_sub(label + 1);
-    if r.timeline.is_empty() || cols == 0 {
-        out.push(" (no data)".to_string());
+/// The pace over each letter as a braille line, the text under it in
+/// bands broken between words, as many as `room` rows hold.
+fn pace_plot(letters: &[Letter], width: u16, room: usize) -> Section {
+    let title = format!("Pace — wpm over {WINDOW} letters");
+    let mut out = vec![Line::from(rule(&title, usize::from(width)))];
+    if letters.len() < 2 {
+        out.push(Line::from(" (no data)"));
         return out;
     }
-    let samples = plot::resample(&r.timeline, cols);
-    let values: Vec<u64> = samples.iter().map(|v| v.round() as u64).collect();
-    let max = values.iter().copied().max().unwrap_or(0);
-    let min = values.iter().copied().min().unwrap_or(0);
-    let fmt = |v: u64| v.to_string();
-    out.extend(plot::line_chart_from(min, max, PLOT_ROWS, &values, &fmt));
-    let secs_per_col = r.timeline.len() as f64 / values.len() as f64;
-    out.push(plot::axis(label, values.len(), secs_per_col));
+    let pace = pace::pace(letters, WINDOW);
+    let (least, most) = clipped(&pace);
+    let (lo, step) = plot::scale(least, most, PACE_ROWS);
+    let top = PACE_ROWS as u64;
+    let ticks: Vec<u64> = (0..=top).rev().map(|r| lo + step * r).collect();
+    let label = ticks[0].to_string().len();
+    let cols = usize::from(width).saturating_sub(label + 2);
+    let fit = (room / (PACE_ROWS + 1)).max(1);
+    let bands = bands(letters, cols);
+    let dot = |v: f64| plot::dot(v, lo, step, PACE_ROWS);
+    for (n, range) in bands.iter().take(fit).enumerate() {
+        let mut ys = Vec::with_capacity(range.len() * 2);
+        for i in range.clone() {
+            let next = pace.get(i + 1).copied().unwrap_or(pace[i]);
+            ys.extend([dot(pace[i]), dot((pace[i] + next) / 2.0)]);
+        }
+        let mut canvas = plot::Canvas::new(ys.len(), PACE_ROWS);
+        canvas.trace(&ys);
+        for ((row, _), tick) in canvas.render(false).into_iter().zip(&ticks) {
+            out.push(Line::from(format!("{tick:>label$} ┤{row}")));
+        }
+        let mut text = vec![Span::raw(format!("{lo:>label$} └"))];
+        text.extend(letters[range.clone()].iter().map(letter));
+        if n + 1 == fit && bands.len() > fit {
+            text.push(Span::raw("…").dim());
+        }
+        out.push(Line::from(text));
+    }
     out
+}
+
+/// The 2nd and 98th percentiles of `values`, so one pause or burst does
+/// not flatten the rest.
+fn clipped(values: &[f64]) -> (f64, f64) {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let at = |q: usize| sorted[(sorted.len() - 1) * q / 100];
+    (at(2), at(98))
+}
+
+/// `letters` in runs of at most `cols`, each broken after a space when
+/// it holds one.
+fn bands(letters: &[Letter], cols: usize) -> Vec<Range<usize>> {
+    let (mut out, mut start) = (Vec::new(), 0);
+    while start < letters.len() {
+        let mut end = (start + cols.max(1)).min(letters.len());
+        let space = letters[start..end].iter().rposition(|l| l.ch == ' ');
+        if let Some(i) = space.filter(|&i| i > 0 && end < letters.len()) {
+            end = start + i + 1;
+        }
+        out.push(start..end);
+        start = end;
+    }
+    out
+}
+
+fn letter(letter: &Letter) -> Span<'static> {
+    match letter.missed {
+        true => Span::raw(show(letter.ch).to_string()).red().underlined(),
+        false => Span::raw(letter.ch.to_string()),
+    }
 }
 
 /// The most frequent typos, one a row: the pair, its count, the cause's
@@ -403,19 +468,55 @@ mod tests {
         assert_eq!(weak_spots(&[])[1], " (none)");
     }
 
-    #[test]
-    fn plot_spans_the_timeline_with_an_axis() {
-        let lines = wpm_plot(&report(), 52);
-        assert_eq!(lines.len(), 1 + PLOT_ROWS + 2);
-        assert!(lines[1].starts_with("86 ┼"));
-        assert!(lines[1].ends_with('─') || lines[1].ends_with('╭'));
-        assert!(lines.last().unwrap().contains("10"));
+    fn steady(text: &str, gap: u64) -> Vec<Letter> {
+        let letter = |(i, ch): (usize, char)| Letter {
+            ch,
+            at: MS * (i as u64 * gap) as u32,
+            missed: ch == 'x',
+        };
+        text.chars().enumerate().map(letter).collect()
     }
 
     #[test]
-    fn plot_without_samples_says_so() {
-        let empty = Report::default();
-        assert_eq!(wpm_plot(&empty, 60).last().unwrap().trim(), "(no data)");
+    fn pace_labels_every_row_over_the_text() {
+        let letters = steady("the quick brown fox", 100);
+        let section = pace_plot(&letters, 60, 20);
+        let rows: Vec<String> = section.iter().map(text).collect();
+        assert!(rows[0].starts_with("── Pace — wpm over 6 letters ──"));
+        assert_eq!(rows[0].chars().count(), 60);
+        assert_eq!(rows.len(), 1 + PACE_ROWS + 1, "one band");
+        let labels: Vec<&str> = rows[1..]
+            .iter()
+            .map(|r| r.split(['┤', '└']).next().unwrap().trim())
+            .collect();
+        assert!(labels.iter().all(|l| l.parse::<u64>().is_ok()), "{labels:?}");
+        assert!(rows.last().unwrap().ends_with("└the quick brown fox"));
+        let fox =
+            section.last().unwrap().spans.iter().find(|s| s.content == "x");
+        assert!(fox.unwrap().style.add_modifier.contains(Modifier::UNDERLINED));
+    }
+
+    #[test]
+    fn long_texts_wrap_between_words_as_far_as_room_allows() {
+        let letters = steady("alpha beta gamma delta epsilon zeta", 120);
+        let rows = |room| -> Vec<String> {
+            pace_plot(&letters, 20, room).iter().map(text).collect()
+        };
+        let all = rows(100);
+        let texts: Vec<&String> =
+            all.iter().filter(|r| r.contains('└')).collect();
+        let words: Vec<&str> =
+            texts.iter().map(|r| r.split('└').nth(1).unwrap()).collect();
+        assert_eq!(words, ["alpha beta ", "gamma delta ", "epsilon zeta"]);
+        let cut = rows(PACE_ROWS + 1);
+        assert_eq!(cut.len(), 1 + PACE_ROWS + 1);
+        assert!(cut.last().unwrap().ends_with("alpha beta …"), "{cut:?}");
+    }
+
+    #[test]
+    fn pace_without_letters_says_so() {
+        let rows = pace_plot(&steady("a", 100), 60, 20);
+        assert_eq!(text(&rows[1]).trim(), "(no data)");
     }
 
     #[test]
@@ -467,10 +568,12 @@ mod tests {
 
     fn screen(width: u16, height: u16, offered: Keys) -> Vec<String> {
         let report = report();
+        let letters = steady("the quick brown fox jumps", 150);
         let spots = [spot(('q', 'u'), 2, 290, 350)];
         let typos = typed(&["pour"], "pi");
         let page = Page {
             report: &report,
+            letters: &letters,
             spots: &spots,
             typos: &typos,
             layout: Layout::Qwerty,
@@ -513,10 +616,16 @@ mod tests {
         };
         assert!(rows[0].contains("oui · english"));
         let pairs = [
-            ("── Results", "── Weak spots"),
-            ("── Pace", "── Typos"),
+            ("── Weak spots", "── Typos"),
             ("── Keyboard — speed", "── Keyboard — errors"),
         ];
+        let (results, pace) = (at("── Results"), at("── Pace"));
+        assert_eq!(results.1, 0);
+        let beside: String = rows[results.0].chars().skip(50).collect();
+        assert!(beside.trim().is_empty(), "nothing beside it: {beside}");
+        assert_eq!(pace.1, 0);
+        assert!(rows[pace.0].trim_end().chars().count() > 90, "across");
+        assert!(pace.0 > results.0 && pace.0 < at("── Weak spots").0);
         let mut last = 0;
         for (left, right) in pairs {
             let ((row, col), (beside, across)) = (at(left), at(right));
@@ -535,8 +644,8 @@ mod tests {
         };
         let order = [
             "── Results",
-            "── Weak spots",
             "── Pace",
+            "── Weak spots",
             "── Typos",
             "── Keyboard — speed",
             "── Keyboard — errors",

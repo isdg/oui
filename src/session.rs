@@ -48,6 +48,8 @@ pub struct Session {
     typed: Vec<String>,
     input: String,
     log: Vec<Keystroke>,
+    /// Each keystroke's word and the characters of it typed before.
+    places: Vec<(usize, usize)>,
     slips: Vec<Slip>,
     limit: Option<Duration>,
     start: Option<Instant>,
@@ -64,6 +66,7 @@ impl Session {
             typed: Vec::new(),
             input: String::new(),
             log: Vec::new(),
+            places: Vec::new(),
             slips: Vec::new(),
             limit,
             start: None,
@@ -91,6 +94,12 @@ impl Session {
 
     pub fn log(&self) -> &[Keystroke] {
         &self.log
+    }
+
+    /// Where each keystroke of [`Session::log`] fell: its word, and how
+    /// many characters of it were typed before, the length once past it.
+    pub fn places(&self) -> &[(usize, usize)] {
+        &self.places
     }
 
     /// The misses of [`Session::log`], in order.
@@ -195,6 +204,7 @@ impl Session {
         };
         self.chain = stroke.hit();
         self.log.push(stroke);
+        self.places.push((i, pos));
 
         if c != ' ' {
             self.input.push(c);

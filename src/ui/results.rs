@@ -246,7 +246,8 @@ fn weak_spots(spots: &[Target]) -> Vec<String> {
 }
 
 /// The pace over each letter as a braille line, the text under it in
-/// bands broken between words, as many as `room` rows hold.
+/// bands broken between words and a blank row apart, as many as `room`
+/// rows hold.
 fn pace_plot(letters: &[Letter], width: u16, room: usize) -> Section {
     let title = format!("Pace — wpm over {WINDOW} letters");
     let mut out = vec![Line::from(rule(&title, usize::from(width)))];
@@ -261,10 +262,13 @@ fn pace_plot(letters: &[Letter], width: u16, room: usize) -> Section {
     let ticks: Vec<u64> = (0..=top).rev().map(|r| lo + step * r).collect();
     let label = ticks[0].to_string().len();
     let cols = usize::from(width).saturating_sub(label + 2);
-    let fit = (room / (PACE_ROWS + 1)).max(1);
+    let fit = ((room + 1) / (PACE_ROWS + 2)).max(1);
     let bands = bands(letters, cols);
     let dot = |v: f64| plot::dot(v, lo, step, PACE_ROWS);
     for (n, range) in bands.iter().take(fit).enumerate() {
+        if n > 0 {
+            out.push(Line::default());
+        }
         let mut ys = Vec::with_capacity(range.len() * 2);
         for i in range.clone() {
             let next = pace.get(i + 1).copied().unwrap_or(pace[i]);
@@ -557,6 +561,13 @@ mod tests {
         let words: Vec<&str> =
             texts.iter().map(|r| r.split('└').nth(1).unwrap()).collect();
         assert_eq!(words, ["alpha beta ", "gamma delta ", "epsilon zeta"]);
+        let band = PACE_ROWS + 1;
+        let gaps: Vec<usize> =
+            (1..all.len()).filter(|&i| all[i].is_empty()).collect();
+        assert_eq!(gaps, [1 + band, 2 + 2 * band], "a blank row apart");
+        let two = rows(2 * band + 1);
+        assert_eq!(two.len(), 1 + 2 * band + 1, "{two:#?}");
+        assert!(two.last().unwrap().ends_with("gamma delta …"));
         let cut = rows(PACE_ROWS + 1);
         assert_eq!(cut.len(), 1 + PACE_ROWS + 1);
         assert!(cut.last().unwrap().ends_with("alpha beta …"), "{cut:?}");

@@ -32,6 +32,7 @@ use oui::typos::Typos;
 use oui::ui;
 use oui::ui::reader::{Reading, Scroll};
 use oui::ui::results::{Keys, Page};
+use oui::versus::{self, Past, Versus};
 use oui::words::{self, Mode, ModeParser, Source, Texts};
 
 mod hangup;
@@ -46,6 +47,8 @@ const DEFAULT_WORDS: usize = 50;
 const BATCH: usize = 100;
 /// Redraw interval, which keeps the clock of a timed test moving.
 const FRAME: Duration = Duration::from_millis(100);
+/// Recent tests a finished one is compared with.
+const VERSUS: usize = 10;
 /// Words a practice test draws from, the richest in costly bigrams.
 const PRACTICE: usize = 150;
 /// Targets a practice test names in its title, costliest first.
@@ -229,6 +232,7 @@ enum Screen {
         /// them.
         spots: Vec<Target>,
         typos: Typos,
+        versus: Option<Box<Versus>>,
         /// The finished test, for its text.
         session: Session,
         /// How far the text is scrolled while shown instead of the results.
@@ -348,6 +352,9 @@ struct App {
     /// The record of the test on the results screen, as the history holds
     /// it: `i` flags it incognito and back.
     record: Option<Record>,
+    /// The history as finished tests are compared with it, read at the
+    /// first and kept, each record saved since added.
+    past: Option<Vec<Past>>,
     screen: Screen,
 }
 
@@ -362,6 +369,7 @@ impl App {
             incognito,
             notice: None,
             record: None,
+            past: None,
             screen: Screen::Typing(Session::new(Vec::new(), None)),
         };
         app.restart();
@@ -449,16 +457,21 @@ impl App {
             }
             let cite = feed.cite().map(str::to_owned);
             let meta = Meta { cite, ..self.run.meta.clone() };
+            let versus = compare(self.store.as_ref(), &mut self.past, &meta);
             let store = self.store.as_ref();
             let saved = save(store, session, now, &meta, self.incognito);
             (self.record, self.notice) = match saved {
                 Ok(record) => (record, None),
                 Err(e) => (None, Some(format!("not saved: {e:#}"))),
             };
+            if let (Some(past), Some(record)) = (&mut self.past, &self.record) {
+                past.push(Past::from(record));
+            }
             let report = Report::new(session, session.elapsed(now));
             self.screen = Screen::Results {
                 spots: practice::spots(session.log(), &report),
                 typos: Typos::new(session, self.run.layout),
+                versus: versus.map(Box::new),
                 report: Box::new(report),
                 session: session.clone(),
                 review: None,
@@ -479,6 +492,10 @@ impl App {
         self.notice = match store.replace(record, &flagged) {
             Ok(true) => {
                 *record = flagged;
+                let last = self.past.as_mut().and_then(|p| p.last_mut());
+                if let Some(past) = last {
+                    past.incognito = record.incognito();
+                }
                 None
             }
             Ok(false) => Some("history: no longer holds this test".into()),
@@ -601,7 +618,9 @@ impl App {
             Screen::Results { session, review: Some(row), .. } => {
                 *row = ui::review::draw(frame, session, &title, cite, *row);
             }
-            Screen::Results { report, spots, typos, session, .. } => {
+            Screen::Results {
+                report, spots, typos, versus, session, ..
+            } => {
                 let letters = pace::letters(session);
                 let offered = Keys {
                     resume: text.feed.resume.is_some(),
@@ -617,6 +636,8 @@ impl App {
                     letters: &letters,
                     spots,
                     typos,
+                    versus: versus.as_deref(),
+                    now: chrono::Local::now().fixed_offset(),
                     layout: self.run.layout,
                     theme: self.args.theme.unwrap_or_default(),
                     title: &title,
@@ -628,6 +649,21 @@ impl App {
             }
         }
     }
+}
+
+/// A finished test typed as `meta` says against the history before it,
+/// which `past` keeps once read.
+fn compare(
+    store: Option<&Store>,
+    past: &mut Option<Vec<Past>>,
+    meta: &Meta,
+) -> Option<Versus> {
+    let store = store?;
+    let past = past.get_or_insert_with(|| {
+        let records = store.load().map(|h| h.records).unwrap_or_default();
+        records.iter().map(Past::from).collect()
+    });
+    versus::versus(past, meta, VERSUS)
 }
 
 /// Records a finished session, unless nothing was typed, flagged

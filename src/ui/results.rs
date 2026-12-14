@@ -4,6 +4,8 @@
 
 use std::ops::Range;
 
+use chrono::{DateTime, FixedOffset};
+
 use ratatui::layout::{Constraint, Layout as Split, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -17,6 +19,7 @@ use crate::plot;
 use crate::practice::Target;
 use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
 use crate::typos::{Typo, Typos};
+use crate::versus::{Past, Versus};
 
 /// Height of each band of the pace plot.
 const PACE_ROWS: usize = 4;
@@ -54,6 +57,10 @@ pub struct Page<'a> {
     /// The test's costliest bigrams, costliest first.
     pub spots: &'a [Target],
     pub typos: &'a Typos,
+    /// The test against the recorded ones like it, if any.
+    pub versus: Option<&'a Versus>,
+    /// The time now, to tell how long ago those were.
+    pub now: DateTime<FixedOffset>,
     pub layout: Layout,
     pub theme: Theme,
     pub title: &'a str,
@@ -77,7 +84,11 @@ pub fn draw(frame: &mut Frame, page: &Page) {
         let bands = sections.chunks(per).map(<[Section]>::to_vec);
         bands.filter(|band| band.iter().any(|s| !s.is_empty())).collect()
     };
-    let head = bands(vec![lines(summary(page.report)), Section::new()]);
+    let against = page.versus.map(|v| versus(page.report, v, page.now));
+    let head = bands(vec![
+        lines(summary(page.report)),
+        lines(against.unwrap_or_default()),
+    ]);
     let tail = bands(vec![
         lines(weak_spots(page.spots)),
         typos(page.typos, column),
@@ -155,6 +166,42 @@ fn summary(r: &Report) -> Vec<String> {
         out.push(format!("  Rhythm       : {rhythm}"));
     }
     out
+}
+
+/// This test's speed and accuracy against the recent average of those
+/// like it, then the one before it and the best, with how long ago.
+fn versus(r: &Report, v: &Versus, now: DateTime<FixedOffset>) -> Vec<String> {
+    let delta = |d: f64, digits: usize| match d < 0.0 {
+        true => format!("▼ −{:.digits$}", -d),
+        false => format!("▲ +{d:.digits$}"),
+    };
+    let ago = |p: &Past| p.at.map_or(String::new(), |at| ago(now - at));
+    let (accuracy, mean) = (r.accuracy * 100.0, v.accuracy * 100.0);
+    vec![
+        section(&format!("vs. last {}", v.tests)),
+        format!(
+            "  WPM       {:>5.0}  {}  (avg {:.0})",
+            r.wpm,
+            delta(r.wpm - v.wpm, 0),
+            v.wpm
+        ),
+        format!(
+            "  Accuracy  {accuracy:>5.1}  {}  (avg {mean:.1})",
+            delta(accuracy - mean, 1),
+        ),
+        format!("  Previous  {:>5.0}  · {}", v.previous.wpm, ago(&v.previous)),
+        format!("  Best      {:>5.0}  · {}", v.best.wpm, ago(&v.best)),
+    ]
+}
+
+/// `since` in its largest whole unit: minutes, hours or days.
+fn ago(since: chrono::TimeDelta) -> String {
+    match (since.num_days(), since.num_hours(), since.num_minutes()) {
+        (d, _, _) if d > 0 => format!("{d} d ago"),
+        (_, h, _) if h > 0 => format!("{h} h ago"),
+        (_, _, m) if m > 0 => format!("{m} min ago"),
+        _ => "just now".to_string(),
+    }
 }
 
 /// The mean clean gap between keys, its deviation and their ratio.
@@ -397,6 +444,7 @@ mod tests {
     use ratatui::style::Modifier;
 
     use super::*;
+    use crate::history::{Meta, Record};
     use crate::session::{Input, Session};
     use crate::stats::Tally;
     use crate::ui::render;
@@ -514,6 +562,49 @@ mod tests {
     }
 
     #[test]
+    fn versus_sets_the_test_against_the_average_previous_and_best() {
+        let at = |s| DateTime::parse_from_rfc3339(s).unwrap();
+        let mut history = Vec::new();
+        for (wpm, when) in [
+            (80.0, "2026-11-12T13:00:00+01:00"),
+            (58.0, "2026-12-14T12:56:00+01:00"),
+        ] {
+            let record = Record {
+                v: 1,
+                at: when.into(),
+                meta: Meta { layout: "qwerty".into(), ..Meta::default() },
+                completed: true,
+                elapsed_ms: 0,
+                wpm,
+                raw_wpm: wpm,
+                accuracy: 0.98,
+                words: Vec::new(),
+                typed: Vec::new(),
+                keys: Vec::new(),
+                flags: Default::default(),
+            };
+            history.push(Past::from(&record));
+        }
+        let meta = Meta { layout: "qwerty".into(), ..Meta::default() };
+        let v = crate::versus::versus(&history, &meta, 10).unwrap();
+        let lines = versus(&report(), &v, at("2026-12-14T13:00:00+01:00"));
+        assert!(lines[0].starts_with("── vs. last 2 ──"));
+        assert_eq!(lines[1], "  WPM          64  ▼ −5  (avg 69)");
+        assert_eq!(lines[2], "  Accuracy   96.8  ▼ −1.2  (avg 98.0)");
+        assert_eq!(lines[3], "  Previous     58  · 4 min ago");
+        assert_eq!(lines[4], "  Best         80  · 32 d ago");
+    }
+
+    #[test]
+    fn ago_takes_the_largest_whole_unit() {
+        let ago = |s| ago(chrono::TimeDelta::seconds(s));
+        assert_eq!(ago(30), "just now");
+        assert_eq!(ago(3599), "59 min ago");
+        assert_eq!(ago(7200), "2 h ago");
+        assert_eq!(ago(200_000), "2 d ago");
+    }
+
+    #[test]
     fn pace_without_letters_says_so() {
         let rows = pace_plot(&steady("a", 100), 60, 20);
         assert_eq!(text(&rows[1]).trim(), "(no data)");
@@ -576,6 +667,8 @@ mod tests {
             letters: &letters,
             spots: &spots,
             typos: &typos,
+            versus: None,
+            now: DateTime::default(),
             layout: Layout::Qwerty,
             theme: Theme::default(),
             title: "english",

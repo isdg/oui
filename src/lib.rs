@@ -21,4 +21,5 @@ pub mod stats;
 pub mod summary;
 pub mod typos;
 pub mod ui;
+pub mod versus;
 pub mod words;

@@ -364,7 +364,9 @@ mod tests {
     #[test]
     fn screen_shows_header_input_and_text() {
         let s = session(&["ab", "cd", "ef"], "ab c");
-        let rows = screen(&s, &mut Glide::default(), Instant::now());
+        // Not at once, or the rate is wide enough to cover the title.
+        let later = Instant::now() + std::time::Duration::from_secs(60);
+        let rows = screen(&s, &mut Glide::default(), later);
         let screen = rows.join("\n");
         assert!(rows[0].starts_with(" oui · english"), "{screen}");
         assert!(screen.contains("┌ cd "), "input titled with the word");

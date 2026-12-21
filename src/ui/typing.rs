@@ -11,6 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph};
 use ratatui::Frame;
 
+use super::glide::Glide;
 use super::{clock, MAX_WIDTH};
 use crate::session::Session;
 use crate::stats;
@@ -18,10 +19,12 @@ use crate::stats;
 /// Words either side of the cursor the slider lays out.
 const REACH: usize = 20;
 
-/// The screen; `cite` names where the text is from, under it.
+/// The screen; `cite` names where the text is from, under it, and
+/// `glide` carries the slider over jumps between frames.
 pub fn draw(
     frame: &mut Frame,
     s: &Session,
+    glide: &mut Glide,
     now: Instant,
     title: &str,
     cite: Option<&str>,
@@ -39,7 +42,7 @@ pub fn draw(
     ])
     .areas(area);
     draw_header(frame, header, s, now, title);
-    draw_slider(frame, slider, s);
+    draw_slider(frame, slider, s, glide, now);
     draw_input(frame, input, s);
     draw_text(frame, text, s, cite);
     let keys = " esc results · tab restart · ctrl-c quit";
@@ -64,23 +67,29 @@ fn draw_header(
     frame.render_widget(Line::from(live).right_aligned(), area);
 }
 
-/// One line scrolled so the cursor sits at its centre.
-fn draw_slider(frame: &mut Frame, area: Rect, s: &Session) {
+/// One line scrolled so the cursor sits at its centre, gliding there
+/// when it jumps.
+fn draw_slider(
+    frame: &mut Frame,
+    area: Rect,
+    s: &Session,
+    glide: &mut Glide,
+    now: Instant,
+) {
     let cur = s.current();
     let from = cur.saturating_sub(REACH);
     let to = (cur + REACH + 1).min(s.words().len());
+    let before = |end| (0..end).map(|i| width(s, i) + 1).sum::<usize>();
+    let cursor = before(cur) + s.input().chars().count();
+    let at = glide.follow(cursor, now).saturating_sub(before(from));
     let mut spans = Vec::new();
-    let mut cursor = s.input().chars().count();
     for i in from..to {
         if i > from {
             spans.push(Span::raw(" "));
         }
-        if i < cur {
-            cursor += width(s, i) + 1;
-        }
         spans.extend(word(s, i));
     }
-    slide(frame, area, spans, cursor);
+    slide(frame, area, spans, at);
 }
 
 /// A line in a bordered stripe, slid so that its character `at` sits at
@@ -317,20 +326,45 @@ mod tests {
         assert_eq!(spans[1].style, Style::new().green());
     }
 
+    fn screen(s: &Session, glide: &mut Glide, now: Instant) -> Vec<String> {
+        render(40, 16, |f| draw(f, s, glide, now, "english", None))
+    }
+
+    /// The character at the centre of the slider.
+    fn centre(s: &Session, glide: &mut Glide, now: Instant) -> Option<char> {
+        screen(s, glide, now)[6].chars().nth(20)
+    }
+
     #[test]
     fn slider_centres_the_cursor() {
         let s = session(&["ab", "cd", "ef"], "ab ");
-        let rows =
-            render(40, 16, |f| draw(f, &s, Instant::now(), "english", None));
-        let centre = |r: &String| r.chars().nth(20) == Some('c');
-        assert!(rows.iter().any(centre), "{}", rows.join("\n"));
+        let rows = screen(&s, &mut Glide::default(), Instant::now());
+        assert_eq!(rows[6].chars().nth(20), Some('c'), "{}", rows.join("\n"));
+    }
+
+    #[test]
+    fn slider_glides_over_a_skipped_word() {
+        use crate::ui::glide::STEP;
+
+        let (mut glide, t0) = (Glide::default(), Instant::now());
+        let typed = session(&["abcdefgh", "ij"], "a");
+        assert_eq!(centre(&typed, &mut glide, t0), Some('b'));
+        let skipped = session(&["abcdefgh", "ij"], "a ");
+        assert_eq!(
+            centre(&skipped, &mut glide, t0),
+            Some('e'),
+            "a third of the way"
+        );
+        assert_eq!(centre(&skipped, &mut glide, t0 + STEP * 5), Some('i'));
+        let back = session(&["ab", "cd"], "ab c");
+        let mut settled = Glide::default();
+        assert_eq!(centre(&back, &mut settled, t0), Some('d'));
     }
 
     #[test]
     fn screen_shows_header_input_and_text() {
         let s = session(&["ab", "cd", "ef"], "ab c");
-        let rows =
-            render(40, 16, |f| draw(f, &s, Instant::now(), "english", None));
+        let rows = screen(&s, &mut Glide::default(), Instant::now());
         let screen = rows.join("\n");
         assert!(rows[0].starts_with(" oui · english"), "{screen}");
         assert!(screen.contains("┌ cd "), "input titled with the word");
@@ -343,7 +377,9 @@ mod tests {
     fn text_area_cites_its_source_underneath() {
         let s = session(&["ab", "cd"], "");
         let cite = Some("Austen, Emma (1815)");
-        let rows = render(40, 16, |f| draw(f, &s, Instant::now(), "en", cite));
+        let glide = &mut Glide::default();
+        let now = Instant::now();
+        let rows = render(40, 16, |f| draw(f, &s, glide, now, "en", cite));
         let bottom = rows.iter().rfind(|r| r.contains('└')).unwrap();
         assert!(bottom.ends_with("─ Austen, Emma (1815) ┘"), "{bottom}");
     }

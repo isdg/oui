@@ -30,6 +30,7 @@ use oui::stats::Report;
 use oui::summary::{self, LeftOut, Period, Plot, View};
 use oui::typos::Typos;
 use oui::ui;
+use oui::ui::glide::Glide;
 use oui::ui::reader::{Reading, Scroll};
 use oui::ui::results::{Keys, Page};
 use oui::versus::{self, Past, Versus};
@@ -356,6 +357,8 @@ struct App {
     /// first and kept, each record saved since added.
     past: Option<Vec<Past>>,
     screen: Screen,
+    /// Carries the typing screen's slider over jumps between frames.
+    glide: Glide,
 }
 
 impl App {
@@ -371,6 +374,7 @@ impl App {
             record: None,
             past: None,
             screen: Screen::Typing(Session::new(Vec::new(), None)),
+            glide: Glide::default(),
         };
         app.restart();
         app
@@ -399,6 +403,7 @@ impl App {
             Limit::Time(limit) => Session::new(feed.take(BATCH), Some(limit)),
         };
         self.screen = Screen::Typing(session);
+        self.glide = Glide::default();
     }
 
     /// Switches to practice as `oui --practice` runs it, for the language
@@ -599,6 +604,12 @@ impl App {
         true
     }
 
+    /// Until the next frame: sooner while the slider glides.
+    fn frame(&self, now: Instant) -> Duration {
+        let next = self.glide.next();
+        next.map_or(FRAME, |at| at.saturating_duration_since(now).min(FRAME))
+    }
+
     /// Draws the screen; a scrolled text keeps the scroll it could show.
     fn draw(&mut self, frame: &mut Frame, now: Instant) {
         let title = self.title();
@@ -607,7 +618,8 @@ impl App {
         let text = self.parked.as_ref().unwrap_or(&self.run);
         match &mut self.screen {
             Screen::Typing(session) => {
-                ui::typing::draw(frame, session, now, &title, cite)
+                let glide = &mut self.glide;
+                ui::typing::draw(frame, session, glide, now, &title, cite)
             }
             Screen::Results { reader: Some(scroll), .. } => {
                 let (reading, cite) = (text.feed.reading(), text.feed.cite());
@@ -1037,7 +1049,7 @@ fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
         let now = Instant::now();
         app.tick(now);
         terminal.draw(|frame| app.draw(frame, now))?;
-        if !event::poll(FRAME)? {
+        if !event::poll(app.frame(Instant::now()))? {
             continue;
         }
         let Event::Key(key) = event::read()? else { continue };

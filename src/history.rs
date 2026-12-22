@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::reads::{self, ReadRecord};
-use crate::session::{Keystroke, Session};
+use crate::session::{Keystroke, Recorded, Session};
 use crate::stats::Report;
 
 /// Bumped on any change old readers would misread; newer records are skipped.
@@ -147,6 +147,30 @@ impl Record {
         let elapsed = Duration::from_millis(self.elapsed_ms);
         Report::from_parts(&log, &self.words, &self.typed, elapsed)
     }
+
+    /// The test as it was typed, its edits inferred from the keystrokes.
+    pub fn replay(&self) -> Replay {
+        let log = self.log();
+        let test = Recorded {
+            words: &self.words,
+            typed: &self.typed,
+            log: &log,
+            elapsed: Duration::from_millis(self.elapsed_ms),
+            completed: self.completed,
+        };
+        match Session::replay(test) {
+            Some(session) => Replay { session, placed: true },
+            None => Replay { session: Session::unplaced(test), placed: false },
+        }
+    }
+}
+
+/// A recorded test as a session again.
+#[derive(Debug, Clone)]
+pub struct Replay {
+    pub session: Session,
+    /// Its keys fell into place; without, it has no places nor slips.
+    pub placed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,6 +387,20 @@ mod tests {
         assert_eq!(back.keys, live.keys);
         assert_eq!(back.bigrams, live.bigrams);
         assert_eq!(back.typos, live.typos);
+    }
+
+    #[test]
+    fn a_record_read_back_replays_the_session() {
+        let (s, now) = played(&["ab", "cd"], "ax<b cd", None);
+        let record = Record::new(&s, now, String::new(), meta());
+        let json = serde_json::to_string(&record).unwrap();
+        let mut back: Record = serde_json::from_str(&json).unwrap();
+        let replay = back.replay();
+        assert!(replay.placed);
+        assert_eq!(replay.session.places(), s.places());
+        assert_eq!(replay.session.slips(), s.slips());
+        back.words[0] = "zz".into();
+        assert!(!back.replay().placed, "keys of another text");
     }
 
     #[test]

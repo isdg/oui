@@ -171,19 +171,22 @@ impl Averages {
     }
 }
 
+/// "avg 70", an arrow after it when `value` is off the axis `lo..=hi`.
+pub fn named(name: &str, value: f64, lo: u64, hi: u64) -> String {
+    let value = value.round();
+    let off = match value {
+        v if v > hi as f64 => " ↑",
+        v if v < lo as f64 => " ↓",
+        _ => "",
+    };
+    format!("{name} {value:.0}{off}")
+}
+
 impl Marks {
     /// What `row` is marked with, "avg 70 · raw 76", an arrow after a
     /// value off the axis; `None` for the other rows.
     pub fn label(&self, row: usize) -> Option<String> {
-        let name = |name: &str, value: f64| {
-            let value = value.round();
-            let off = match value {
-                v if v > self.hi as f64 => " ↑",
-                v if v < self.lo as f64 => " ↓",
-                _ => "",
-            };
-            format!("{name} {value:.0}{off}")
-        };
+        let name = |name, value| named(name, value, self.lo, self.hi);
         let avg = (row == self.line).then(|| name("avg", self.averages.avg));
         let raw = (row == self.tick).then(|| name("raw", self.averages.raw));
         let names: Vec<String> = avg.into_iter().chain(raw).collect();

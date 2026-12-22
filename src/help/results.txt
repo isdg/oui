@@ -1,0 +1,17 @@
+OUI RESULTS
+===========
+
+Pick a past test and see its results as they were when it ended.
+
+    > oui results               # pick one from the list
+    > oui results -l            # open the latest at once
+
+FLAGS
+
+    -l, --last        Open the latest test; esc lists them all.
+        --theme       light (default) or dark, to match the terminal.
+
+KEYS
+
+    in the list       type to filter, up/down move, enter opens, esc quits
+    on a test         n older, p newer, o text, i incognito, esc list

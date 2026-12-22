@@ -1,0 +1,32 @@
+OUI STAT
+========
+
+Summarise the recorded tests: speed over time, accuracy and recent texts.
+
+    > oui stat                  # all tests
+    > oui stat -d               # plus heatmaps and rankings
+    > oui stat -n 20 -b day     # the last 20, by day
+
+WHICH TESTS
+
+    -n, --last        Only the last N.
+    -s, --source      Only those of this language or file name.
+        --all         Incognito and stopped tests too.
+
+WHAT TO ADD
+
+    -d, --detailed    Heatmaps, and rankings of keys and bigrams.
+    -g, --geometry    Fingers, rows and hand moves, same-finger bigrams, and
+                      the fingering your timing implies.
+    -p, --practice    What practice targets in each language, and its words.
+
+HOW IT IS SHOWN
+
+    -b, --by          Group tests by day, week (from Monday) or month: a
+                      table of them, and WPM plotted for each.
+        --plot        How WPM over time is drawn:
+                        steps       a stepped line (default)
+                        dots        a finer line, in braille
+                        ribbon      the rolling median and its spread
+    -k, --layout      qwerty or jcuken; told from the words by default.
+        --theme       light (default) or dark, to match the terminal.

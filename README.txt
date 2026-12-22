@@ -391,6 +391,7 @@ FILES
     src/main.rs         CLI, config merge, terminal and the event loop
     src/read_app.rs     oui read: its texts, keys and event loop
     src/results_app.rs  oui results: its list, keys and event loop
+    src/help.rs         the -h and --help pages, in src/help/
     src/session.rs      the typing state machine and keystroke log
     src/session/replay.rs
                         a recorded test as a session again

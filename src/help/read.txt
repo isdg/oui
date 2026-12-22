@@ -1,0 +1,29 @@
+OUI READ
+========
+
+Time yourself reading a text silently, then tell sentences of it from ones
+it never held: the speed counts if you can.
+
+    > oui read book.txt         # on from where its last test stopped
+    > oui read                  # a bundled work you have not seen
+    > oui read -p 400           # the text goes past at 400 WPM
+
+WHAT TO READ
+
+    FILE              Running prose, or a markdown article.
+    -l, --language    Of the bundled work: english (default), french,
+                      russian, or your own. Not with FILE.
+    -w, --words       This many, up to the end of a paragraph (default 400).
+    -r, --restart     Read FILE from its start again.
+
+AT A SET PACE
+
+    -p, --pace        Show the text at this many WPM, five characters a
+                      word, to test whether you still take it in.
+    -s, --slide       It slides through a stripe (default).
+    -b, --blink       It blinks a word at a time in one place, so the eyes
+                      stay still.
+
+HOW IT IS KEPT
+
+    -i, --incognito   Keep the test out of oui stat.

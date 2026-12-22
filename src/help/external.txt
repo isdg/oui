@@ -1,0 +1,11 @@
+OUI EXTERNAL
+============
+
+Take passages of prose from an archive of markdown articles, for -m text.
+
+    > oui external DIR...       # or oui ext
+
+    DIR               Searched for .md articles with front matter.
+
+Passages go to ~/.oui/external/<language>.txt. Its readme.txt lists the
+articles used, so running it again adds only new ones.

@@ -1,0 +1,45 @@
+OUI
+===
+
+A terminal typing test that finds the keys and bigrams slowing you.
+
+    > oui [flags] [FILE]        # a test: 50 random words, or FILE in order
+    > oui COMMAND [flags]
+
+COMMANDS
+
+    stat              Speed over time, heatmaps and rankings of all tests.
+    results           Pick a past test and see its results again.
+    read [FILE]       Time your silent reading, then check you took it in.
+    external DIR...   Take passages for -m text from markdown articles.
+
+WHAT TO TYPE
+
+    -l, --language    english (default), french, russian, or your own.
+    -m, --mode        What the words are, by name or first letter:
+                        words       random words (default)
+                        text        real prose; text:classics, text:external
+                        funny       words that follow each other as in prose
+                        practice    words with your costliest bigrams
+                        ngrams      letter n-grams; ngrams:2 for bigrams
+    -p, --practice    Short for -m practice.
+    -c, --continue    Go on from where the last text or FILE test stopped.
+    -W, --with        Mix in punctuation, numbers, capitals, symbols, or
+                      p,n,c,s.
+    -P, --plain       Prose in lowercase, no punctuation or numbers.
+
+HOW LONG
+
+    -w, --words       This many words (default 50, or the whole FILE).
+    -t, --time        This many seconds instead.
+
+HOW IT IS SHOWN AND KEPT
+
+    -k, --layout      qwerty or jcuken; told from the words by default.
+        --theme       light (default) or dark, to match the terminal.
+    -i, --incognito   Keep the test out of oui stat.
+
+    -h                This page; --help adds the config and the files.
+    -V, --version     Print the version.
+
+~/.ouirc sets defaults for these flags. oui COMMAND -h explains a command.

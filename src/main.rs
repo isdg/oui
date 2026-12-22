@@ -37,6 +37,7 @@ use oui::versus::{self, Past, Versus};
 use oui::words::{self, Mode, ModeParser, Source, Texts};
 
 mod hangup;
+mod help;
 mod read_app;
 mod results_app;
 
@@ -57,40 +58,15 @@ const PRACTICE: usize = 150;
 /// Targets a practice test names in its title, costliest first.
 const FOCUS: usize = 3;
 
-const FILES_HELP: &str = "\
-Files:
-  ~/.ouirc               defaults for any flag above, one `key = value` a
-                         line; flags override them:
-                           language = russian
-                           mode     = words        # text, text:classics,
-                                                   # funny, practice, ngrams:2
-                           with     = punctuation, numbers
-                           plain    = true         # as --plain
-                           words    = 50           # or time = 60
-                           layout   = auto         # or qwerty, jcuken
-                           theme    = light        # or dark
-Under $OUI_HOME, default ~/.oui:
-  history.jsonl          every test, keystrokes included; read by `oui stat`,
-                         `oui results` and --practice
-  reads.jsonl            every `oui read` test: the time on each page and
-                         each sentence's answer
-  texts/<language>/*.txt your own passages for --mode text, blank-line
-                         separated; a [[Author, Work]] line cites those
-                         after it
-  external/<language>.txt
-                         passages `oui external` extracts from an archive,
-                         for --mode text and text:external;
-                         external/readme.txt
-                         lists the articles used";
-
 /// Typing test that shows which keys and bigrams slow you down.
 #[derive(Parser, Debug)]
 #[command(
     name = "oui",
     version,
-    about,
-    args_conflicts_with_subcommands = true,
-    after_help = FILES_HELP
+    about = help::OUI,
+    long_about = help::OUI_LONG,
+    help_template = help::PAGE,
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
     #[command(subcommand)]
@@ -102,6 +78,11 @@ struct Cli {
 #[derive(Subcommand, Debug, PartialEq, Eq)]
 enum Cmd {
     /// Summarise the recorded tests: speed over time, heatmaps, rankings.
+    #[command(
+        about = help::STAT,
+        long_about = help::STAT,
+        help_template = help::PAGE
+    )]
     Stat {
         /// Only the most recent N tests.
         #[arg(short = 'n', long)]
@@ -140,13 +121,28 @@ enum Cmd {
         practice: bool,
     },
     /// Pick a recorded test and see its results as when it ended.
+    #[command(
+        about = help::RESULTS,
+        long_about = help::RESULTS,
+        help_template = help::PAGE
+    )]
     Results(ResultsArgs),
     /// Time yourself reading a text silently, then tell sentences of it
     /// from ones it never held: the speed counts if you can.
+    #[command(
+        about = help::READ,
+        long_about = help::READ,
+        help_template = help::PAGE
+    )]
     Read(ReadArgs),
     /// Extract passages of prose from an archive of markdown articles into
     /// ~/.oui/external/, adding only articles its readme.txt does not list.
-    #[command(alias = "ext")]
+    #[command(
+        alias = "ext",
+        about = help::EXTERNAL,
+        long_about = help::EXTERNAL,
+        help_template = help::PAGE
+    )]
     External {
         /// Directories searched for `.md` articles with front matter.
         #[arg(required = true)]
@@ -1628,11 +1624,13 @@ mod tests {
             "history.jsonl",
             "texts/<language>/",
             "external/",
-            "with  ",
-            "plain  ",
+            "with     =",
+            "plain    =",
         ] {
             assert!(help.contains(needle), "help lacks {needle:?}\n{help}");
         }
+        let short = Cli::command().render_help().to_string();
+        assert!(!short.contains("history.jsonl"), "kept for --help");
     }
 
     #[test]

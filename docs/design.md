@@ -301,6 +301,11 @@ oui read [FILE] [-l LANG] [-w N] [-p WPM] [-r] [-i]
 oui results [-l]
 ```
 
+Help pages are laid out by hand in `src/help/`: clap neither groups flags
+nor aligns the values they take. `-h` is one screen, `--help` adds the
+config and the files; tests hold every page to the flags, commands and
+values there are, and to 80 columns.
+
 `FILE` types a text in order instead of random words. `-w` defaults to 50
 random words, or the whole text for a file; `-t` switches to a timed test.
 

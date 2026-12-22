@@ -10,7 +10,7 @@ use ratatui::{DefaultTerminal, Frame};
 
 use anyhow::{Context, Result};
 
-use oui::history::{Record, Replay, Store, INCOGNITO};
+use oui::history::{Record, Replay, Store, INCOGNITO, RETRY};
 use oui::keyboard::{Layout, Theme};
 use oui::pace::{self, Letter};
 use oui::practice::{self, Target};
@@ -350,13 +350,14 @@ impl App {
 fn searched(record: &Record) -> String {
     let when = record.at.get(..16).unwrap_or(&record.at).replace('T', " ");
     let incognito = if record.incognito() { INCOGNITO } else { "" };
+    let retry = if record.retry() { RETRY } else { "" };
     let stopped = if record.completed { "" } else { "stopped" };
     let text = match &record.meta.cite {
         Some(cite) => cite.clone(),
         None => record.words.join(" "),
     };
     let name = record.meta.name();
-    format!("{when} {name} {incognito} {stopped} {text}").to_lowercase()
+    format!("{when} {name} {incognito} {retry} {stopped} {text}").to_lowercase()
 }
 
 #[cfg(test)]

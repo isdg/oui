@@ -49,6 +49,9 @@ pub struct Flags(BTreeSet<String>);
 
 /// Kept out of `oui stat` unless asked for, yet a test like any other.
 pub const INCOGNITO: &str = "incognito";
+/// A text typed again from its results: familiar, so kept out of
+/// `oui stat` and of what other tests are compared with.
+pub const RETRY: &str = "retry";
 
 impl Flags {
     pub fn has(&self, flag: &str) -> bool {
@@ -152,6 +155,10 @@ impl Record {
 
     pub fn incognito(&self) -> bool {
         self.flags.has(INCOGNITO)
+    }
+
+    pub fn retry(&self) -> bool {
+        self.flags.has(RETRY)
     }
 
     pub fn log(&self) -> Vec<Keystroke> {

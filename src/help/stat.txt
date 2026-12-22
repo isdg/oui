@@ -11,7 +11,7 @@ WHICH TESTS
 
     -n, --last        Only the last N.
     -s, --source      Only those of this language or file name.
-        --all         Incognito and stopped tests too.
+        --all         Incognito, retried and stopped tests too.
 
 WHAT TO ADD
 

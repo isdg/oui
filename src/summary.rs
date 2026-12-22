@@ -79,36 +79,43 @@ pub enum Plot {
     Ribbon,
 }
 
-/// Tests `oui stat` leaves out unless asked, by why: flagged incognito,
-/// or stopped before the end, whose keys tell of a run abandoned.
+/// Tests `oui stat` leaves out unless asked, by why: flagged incognito, of
+/// a text typed again, or stopped before the end, whose keys tell of a run abandoned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LeftOut {
     pub incognito: usize,
+    pub retried: usize,
     pub stopped: usize,
 }
 
 impl LeftOut {
     /// Why `r` is left out, as a count of one, if it is.
     pub fn test(r: &Record) -> Self {
-        match (r.incognito(), r.completed) {
-            (true, _) => LeftOut { incognito: 1, stopped: 0 },
-            (false, false) => LeftOut { incognito: 0, stopped: 1 },
-            (false, true) => LeftOut::default(),
+        let none = LeftOut::default();
+        match (r.incognito(), r.retry(), r.completed) {
+            (true, _, _) => LeftOut { incognito: 1, ..none },
+            (_, true, _) => LeftOut { retried: 1, ..none },
+            (_, _, false) => LeftOut { stopped: 1, ..none },
+            (_, _, true) => none,
         }
     }
 
     /// As [`LeftOut::test`], of a reading test.
     pub fn read(r: &ReadRecord) -> Self {
-        LeftOut { incognito: usize::from(r.incognito()), stopped: 0 }
+        LeftOut { incognito: usize::from(r.incognito()), ..LeftOut::default() }
     }
 
     pub fn total(self) -> usize {
-        self.incognito + self.stopped
+        self.incognito + self.retried + self.stopped
     }
 
     /// "12 incognito, 3 stopped left out", or `None` if nothing was.
     pub fn note(self) -> Option<String> {
-        let counts = [(self.incognito, "incognito"), (self.stopped, "stopped")];
+        let counts = [
+            (self.incognito, "incognito"),
+            (self.retried, "retried"),
+            (self.stopped, "stopped"),
+        ];
         let named: Vec<String> = counts
             .iter()
             .filter(|(n, _)| *n > 0)
@@ -121,6 +128,7 @@ impl LeftOut {
 impl std::ops::AddAssign for LeftOut {
     fn add_assign(&mut self, other: Self) {
         self.incognito += other.incognito;
+        self.retried += other.retried;
         self.stopped += other.stopped;
     }
 }
@@ -264,7 +272,11 @@ fn details(all: &Report, view: &View) -> String {
 fn recent_texts(records: &[Record]) -> String {
     let cited = records.iter().rev().filter_map(|r| {
         let cite = r.meta.cite.as_deref()?;
-        let marks = [(r.incognito(), "incognito"), (!r.completed, "stopped")];
+        let marks = [
+            (r.incognito(), "incognito"),
+            (r.retry(), "retry"),
+            (!r.completed, "stopped"),
+        ];
         let marks: Vec<&str> =
             marks.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
         let marks = match marks.is_empty() {
@@ -1365,7 +1377,7 @@ mod tests {
         let records = [record("ab cd", "ab cd", "2026-10-13T09:00:00+02:00")];
         let out = render_all(&records, &summary());
         assert!(out.contains("Tests        : 1\n"), "{out}");
-        let left_out = LeftOut { incognito: 2, stopped: 1 };
+        let left_out = LeftOut { incognito: 2, retried: 0, stopped: 1 };
         let out = render_all(&records, &View { left_out, ..summary() });
         assert!(
             out.contains(
@@ -1378,15 +1390,18 @@ mod tests {
         let all = [records[0].clone(), stopped];
         let out = render_all(&all, &summary());
         assert!(out.contains("Tests        : 2   (1 completed)\n"), "{out}");
-        let one = LeftOut { incognito: 3, stopped: 0 };
+        let one = LeftOut { incognito: 3, ..LeftOut::default() };
         assert_eq!(
             reading(&[], one),
             "\n     ── Reading ─────────────────────────\n     \
              Tests        : 0   (3 incognito left out)\n"
         );
-        let one = LeftOut { incognito: 1, stopped: 0 };
+        let one = LeftOut { incognito: 1, ..LeftOut::default() };
         let read = reading(&[reads::tests::record("t")], one);
         assert!(read.contains("at 80% right, 1 incognito left out)"), "{read}");
+        let all = LeftOut { incognito: 1, retried: 2, stopped: 3 };
+        let note = "1 incognito, 2 retried, 3 stopped left out";
+        assert_eq!(all.note().as_deref(), Some(note));
         assert_eq!(LeftOut::default().note(), None);
     }
 

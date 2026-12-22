@@ -240,11 +240,18 @@ HISTORY AND STATS
 
 Every test that saw a keystroke is appended to ~/.oui/history.jsonl as it
 ends: a summary plus the raw keystrokes, so any statistic can be recomputed
-later. A test flagged incognito, by -i or by i on its results, stays in
-the history with "flags": ["incognito"]. Such a test, and one stopped with
-esc before its end, is left out of oui stat unless given --all (alias
---incognito), which says how many it left out; practice and -c draw on
-them all the same. oui stat reads it back:
+later. Three kinds of test stay in the history but out of oui stat, which
+says how many it left out, unless given --all (alias --incognito):
+
+  - One flagged incognito, by -i or by i on its results: "flags":
+    ["incognito"].
+  - A retry, the text of a test typed again: "flags": ["retry"]. The text
+    is familiar, so it goes faster than a new one. No test is compared
+    with it, nor does -c go on from it.
+  - One stopped with esc before its end.
+
+Practice draws on them all the same, and -c on all but retries. oui stat
+reads the history back:
 
     > oui stat                      # all tests: stats, WPM per test, texts
     > oui stat -d                   # plus heatmaps and key and bigram
@@ -252,7 +259,7 @@ them all the same. oui stat reads it back:
     > oui stat -n 20 -s russian     # the last 20 Russian tests
     > oui stat --by week            # a table of weeks, WPM plotted per week
     > oui stat --plot ribbon        # WPM as a median and its spread
-    > oui stat --all                # incognito and stopped tests too
+    > oui stat --all                # incognito, retried and stopped too
     > oui stat --geometry           # plus fingers, rows and hand moves
     > oui stat --practice           # plus what -p targets, and its words
 

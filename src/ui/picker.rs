@@ -122,7 +122,11 @@ impl Row<'_> {
 
 /// Why `oui stat` leaves the test out, if it does.
 fn marks(test: &Record) -> String {
-    let marks = [(test.incognito(), " ○"), (!test.completed, " stopped")];
+    let marks = [
+        (test.incognito(), " ○"),
+        (test.retry(), " retry"),
+        (!test.completed, " stopped"),
+    ];
     marks.iter().filter(|(on, _)| *on).map(|(_, mark)| *mark).collect()
 }
 
@@ -153,7 +157,7 @@ fn fitted(text: &str, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::{Flags, Meta, INCOGNITO, VERSION};
+    use crate::history::{Flags, Meta, INCOGNITO, RETRY, VERSION};
     use crate::ui::render;
 
     fn test(at: &str, cite: Option<&str>) -> Record {
@@ -190,6 +194,7 @@ mod tests {
             test("2026-12-22T21:53:10+01:00", Some("danluu, Android (2017)"));
         let mut b = test("2026-12-22T09:12:00+01:00", None);
         b.flags.set(INCOGNITO, true);
+        b.flags.set(RETRY, true);
         b.completed = false;
         let c = test("2026-12-21T09:12:00+01:00", None);
         let rows = screen(&[&a, &b, &c], 1, 0);
@@ -199,8 +204,8 @@ mod tests {
             "   26-12-22 21:53   91   99%  0:18  english text       danluu,";
         assert!(rows[4].starts_with(row), "{rows:#?}");
         assert!(rows[5].starts_with(" ▸          09:12 "), "same day");
-        assert!(rows[5].contains("some words"), "{rows:#?}");
-        assert!(rows[5].ends_with(" ○ stopped"), "{rows:#?}");
+        assert!(rows[5].contains("some wor…"), "{rows:#?}");
+        assert!(rows[5].ends_with(" ○ retry stopped"), "{rows:#?}");
         assert!(rows[6].starts_with("   26-12-21 "), "{rows:#?}");
     }
 

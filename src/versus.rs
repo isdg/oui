@@ -14,6 +14,7 @@ pub struct Past {
     pub accuracy: f64,
     completed: bool,
     pub incognito: bool,
+    retry: bool,
 }
 
 impl From<&Record> for Past {
@@ -25,6 +26,7 @@ impl From<&Record> for Past {
             accuracy: r.accuracy,
             completed: r.completed,
             incognito: r.incognito(),
+            retry: r.retry(),
         }
     }
 }
@@ -54,7 +56,7 @@ pub struct Versus {
 pub fn versus(past: &[Past], meta: &Meta, n: usize) -> Option<Versus> {
     let like: Vec<&Past> = past
         .iter()
-        .filter(|p| p.completed && !p.incognito && p.like(meta))
+        .filter(|p| p.completed && !p.incognito && !p.retry && p.like(meta))
         .collect();
     let previous = (*like.last()?).clone();
     let best = like.iter().copied().max_by(|a, b| a.wpm.total_cmp(&b.wpm));
@@ -92,6 +94,7 @@ mod tests {
             accuracy: wpm / 100.0,
             completed: true,
             incognito: false,
+            retry: false,
         }
     }
 
@@ -116,14 +119,16 @@ mod tests {
     }
 
     #[test]
-    fn cut_short_incognito_and_unlike_tests_do_not_count() {
+    fn cut_short_incognito_retried_and_unlike_tests_do_not_count() {
         let mut short = past("english", 99.0, T);
         short.completed = false;
         let mut hidden = past("english", 98.0, T);
         hidden.incognito = true;
         let mut other = past("english", 97.0, T);
         other.meta.layout = "colemak".into();
-        let all = [past("english", 50.0, T), short, hidden, other];
+        let mut again = past("english", 96.0, T);
+        again.retry = true;
+        let all = [past("english", 50.0, T), short, hidden, other, again];
         let v = versus(&all, &meta("english"), 10).unwrap();
         assert_eq!((v.tests, v.best.wpm, v.previous.wpm), (1, 50.0, 50.0));
         assert_eq!(versus(&all, &meta("russian"), 10), None);

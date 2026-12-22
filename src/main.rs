@@ -104,8 +104,8 @@ enum Cmd {
         /// How WPM over time is drawn.
         #[arg(long, value_enum, default_value_t)]
         plot: Plot,
-        /// Count every test: those flagged incognito and those stopped
-        /// before the end too.
+        /// Count every test: those flagged incognito, retries and those
+        /// stopped before the end too.
         #[arg(long, alias = "incognito")]
         all: bool,
         /// Add the heatmaps and the key and bigram rankings.
@@ -945,7 +945,7 @@ fn merge(cli: &TestArgs, config: &Config) -> TestArgs {
 }
 
 /// The last test `--continue` goes on from: of FILE, else of text mode,
-/// of the language, mode and plainness given.
+/// of the language, mode and plainness given; a retry is of any old text.
 fn last_text(cli: &TestArgs, records: Vec<Record>) -> Result<Record> {
     if let Some(mode) = cli.mode.filter(|m| !m.passages()) {
         bail!("--continue goes on in text mode or a FILE, not --mode {mode}");
@@ -963,7 +963,8 @@ fn last_text(cli: &TestArgs, records: Vec<Record>) -> Result<Record> {
         }
     };
     let plain = |r: &Record| cli.plain.is_none_or(|p| p == r.meta.plain);
-    let last = records.into_iter().rev().find(|r| given(r) && plain(r));
+    let last =
+        records.into_iter().rev().find(|r| !r.retry() && given(r) && plain(r));
     let what = name.unwrap_or_else(|| "text mode".into());
     last.ok_or_else(|| anyhow!("no test of {what} to continue"))
 }
@@ -1233,6 +1234,7 @@ fn limit(cli: &TestArgs, source: &Source) -> Limit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oui::history::RETRY;
 
     fn cli(args: &[&str]) -> TestArgs {
         Cli::try_parse_from([&["oui"][..], args].concat()).unwrap().test
@@ -1969,6 +1971,11 @@ mod tests {
             Err("no test of other.txt to continue".into())
         );
         assert!(last(&["-c", "-m", "words"]).is_err());
+        let mut again = typed("kl", "k", meta("english", "text", None));
+        again.flags.set(RETRY, true);
+        let records = [records.clone(), vec![again]].concat();
+        let found = last_text(&cli(&["-c"]), records).unwrap();
+        assert_eq!(found.words, ["gh"], "not where a retry stopped");
         let parsed = Cli::try_parse_from(["oui", "-c", "-p"]);
         assert!(parsed.is_err(), "practice has nothing to go on in");
     }
@@ -2242,14 +2249,17 @@ mod tests {
         let mut flagged = records[0].clone();
         flagged.flags.set(INCOGNITO, true);
         records.push(flagged);
+        let mut again = records[0].clone();
+        again.flags.set(RETRY, true);
+        records.push(again);
         let (kept, out) = counted(records.clone(), false, LeftOut::test);
         assert!(kept.iter().all(|r| r.completed && !r.incognito()));
         assert_eq!(
             (kept.len(), out),
-            (1, LeftOut { incognito: 1, stopped: 1 })
+            (1, LeftOut { incognito: 1, retried: 1, stopped: 1 })
         );
         let (kept, out) = counted(records, true, LeftOut::test);
-        assert_eq!((kept.len(), out), (3, LeftOut::default()));
+        assert_eq!((kept.len(), out), (4, LeftOut::default()));
     }
 
     #[test]

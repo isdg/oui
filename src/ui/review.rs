@@ -11,6 +11,11 @@ use super::typing::{as_typed, width_as_typed, wrap};
 use super::MAX_WIDTH;
 use crate::session::Session;
 
+/// The keys under a test just typed.
+pub const LIVE: &str = " o results · ↑↓ scroll · r new test · q quit";
+/// Those under a recorded one.
+pub const PAST: &str = " o results · ↑↓ scroll · n older · p newer · q quit";
+
 /// The screen, its text scrolled down `scroll` rows as far as it goes;
 /// returns the scroll shown.
 pub fn draw(
@@ -19,6 +24,7 @@ pub fn draw(
     title: &str,
     cite: Option<&str>,
     scroll: usize,
+    keys: &str,
 ) -> usize {
     use Constraint::{Fill, Length};
 
@@ -55,7 +61,6 @@ pub fn draw(
     let lines: Vec<Line> =
         rows.iter().skip(first).take(height).map(render).collect();
     frame.render_widget(Paragraph::new(lines).block(block), text);
-    let keys = " o results · ↑↓ scroll · r new test · q quit";
     frame.render_widget(Line::from(keys).dim(), footer);
     first
 }
@@ -101,7 +106,7 @@ mod tests {
         let s = finished(&["ab", "cd", "ef"], "ab cx");
         let cite = Some("Austen, Emma (1815)");
         let rows = render(40, 8, |f| {
-            draw(f, &s, "en", cite, 0);
+            draw(f, &s, "en", cite, 0, LIVE);
         });
         let screen = rows.join("\n");
         assert!(rows[0].starts_with(" oui · en"), "{screen}");
@@ -117,7 +122,7 @@ mod tests {
         let s = finished(&words, "");
         // 20 columns hold four words a row; three rows of text, two shown.
         let mut shown = 0;
-        let rows = render(20, 6, |f| shown = draw(f, &s, "t", None, 9));
+        let rows = render(20, 6, |f| shown = draw(f, &s, "t", None, 9, LIVE));
         assert_eq!(shown, 1);
         assert!(rows[2].contains("w04"), "{}", rows.join("\n"));
         assert!(rows[3].contains("w08"), "{}", rows.join("\n"));

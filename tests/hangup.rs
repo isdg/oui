@@ -31,6 +31,11 @@ fn a_typing_test_exits_once_its_terminal_closes() {
 }
 
 #[test]
+fn results_exit_once_their_terminal_closes() {
+    assert_exits("results", &["results"], |_| {});
+}
+
+#[test]
 fn a_reading_exits_once_its_terminal_closes() {
     assert_exits("read-closed", &["read"], |_| ());
 }
@@ -65,6 +70,11 @@ mod revoked {
     }
 
     #[test]
+    fn results_exit_once_their_terminal_is_revoked() {
+        assert_exits("results-revoked", &["results"], revoke_tty);
+    }
+
+    #[test]
     fn a_reading_exits_once_its_terminal_is_revoked() {
         assert_exits("read-revoked", &["read"], revoke_tty);
     }
@@ -82,6 +92,13 @@ fn assert_exits(name: &str, args: &[&str], hang_up: fn(&Oui)) {
     assert!(status.is_some_and(|s| !s.success()), "{status:?}");
 }
 
+/// A recorded test, for `oui results` to list.
+const RECORD: &str = r#"{"v":1,"at":"2026-12-22T10:00:00+01:00",
+"source":"english","mode":"words","layout":"qwerty","completed":true,
+"elapsed_ms":100,"wpm":120.0,"raw_wpm":120.0,"accuracy":1.0,
+"words":["ab"],"typed":["ab"],
+"keys":[[0,"a","a",null,false],[100,"b","b","a",true]]}"#;
+
 /// oui on a pty of its own; killed when dropped, so no failing test leaves
 /// it spinning.
 struct Oui {
@@ -94,6 +111,9 @@ struct Oui {
 impl Oui {
     fn spawn(name: &str, args: &[&str]) -> Self {
         let home = TempDir::new(name);
+        fs::create_dir_all(home.0.join(".oui")).unwrap();
+        fs::write(home.0.join(".oui/history.jsonl"), RECORD.replace('\n', ""))
+            .unwrap();
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
         fcntl_setfd(&master, FdFlags::CLOEXEC).unwrap();
         grantpt(&master).unwrap();

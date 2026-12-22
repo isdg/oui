@@ -38,8 +38,10 @@ use oui::words::{self, Mode, ModeParser, Source, Texts};
 
 mod hangup;
 mod read_app;
+mod results_app;
 
 use read_app::ReadArgs;
+use results_app::ResultsArgs;
 
 const DEFAULT_LANGUAGE: &str = "english";
 /// Words in a test when neither `--words` nor a file says otherwise.
@@ -68,8 +70,8 @@ Files:
                            layout   = auto         # or qwerty, jcuken
                            theme    = light        # or dark
 Under $OUI_HOME, default ~/.oui:
-  history.jsonl          every test, keystrokes included; read by `oui stat`
-                         and --practice
+  history.jsonl          every test, keystrokes included; read by `oui stat`,
+                         `oui results` and --practice
   reads.jsonl            every `oui read` test: the time on each page and
                          each sentence's answer
   texts/<language>/*.txt your own passages for --mode text, blank-line
@@ -137,6 +139,8 @@ enum Cmd {
         #[arg(short, long)]
         practice: bool,
     },
+    /// Pick a recorded test and see its results as when it ended.
+    Results(ResultsArgs),
     /// Time yourself reading a text silently, then tell sentences of it
     /// from ones it never held: the speed counts if you can.
     Read(ReadArgs),
@@ -628,13 +632,21 @@ impl App {
                     ui::reader::draw(frame, &reading, title, cite, *scroll);
             }
             Screen::Results { session, review: Some(row), .. } => {
-                *row = ui::review::draw(frame, session, &title, cite, *row);
+                *row = ui::review::draw(
+                    frame,
+                    session,
+                    &title,
+                    cite,
+                    *row,
+                    ui::review::LIVE,
+                );
             }
             Screen::Results {
                 report, spots, typos, versus, session, ..
             } => {
                 let letters = pace::letters(session);
                 let offered = Keys {
+                    past: false,
                     resume: text.feed.resume.is_some(),
                     incognito: self.record.as_ref().map(Record::incognito),
                     read: !text.feed.reading().passages.is_empty(),
@@ -715,12 +727,7 @@ fn main() -> Result<()> {
             geometry,
             practice,
         }) => {
-            let theme = match theme {
-                Some(theme) => theme,
-                None => config(&oui::config::path()?, &store)?
-                    .theme
-                    .unwrap_or_default(),
-            };
+            let theme = background(theme, &store)?;
             let view = View {
                 theme,
                 by,
@@ -735,6 +742,10 @@ fn main() -> Result<()> {
                 practice_summary(&store, last, source.as_deref())?;
             }
             Ok(())
+        }
+        Some(Cmd::Results(args)) => {
+            let theme = background(args.theme, &store)?;
+            results_app::run(&args, theme, store)
         }
         Some(Cmd::Read(args)) => {
             let config = config(&oui::config::path()?, &store)?;
@@ -777,6 +788,17 @@ fn main() -> Result<()> {
             }
             hangup::watch().context("watching the terminal")?;
             ratatui::run(|terminal| run(terminal, app))
+        }
+    }
+}
+
+/// The terminal's background: `theme` if given, else the config's.
+fn background(theme: Option<Theme>, store: &Store) -> Result<Theme> {
+    match theme {
+        Some(theme) => Ok(theme),
+        None => {
+            let config = config(&oui::config::path()?, store)?;
+            Ok(config.theme.unwrap_or_default())
         }
     }
 }
@@ -1673,6 +1695,11 @@ mod tests {
         assert_eq!(ext, Some(Cmd::External { dirs }));
         assert_eq!(parse(&["ext", "a", "b"]).unwrap().cmd, ext);
         assert!(parse(&["external"]).is_err(), "a directory is required");
+        for args in [["results", "-l"], ["results", "--last"]] {
+            let cmd = parse(&args).unwrap().cmd;
+            assert!(matches!(cmd, Some(Cmd::Results(_))));
+        }
+        assert!(parse(&["results", "-w", "10"]).is_err());
     }
 
     #[test]

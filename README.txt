@@ -36,6 +36,7 @@ USE
     > oui read book.txt         # reading speed instead (see OUI READ)
     > oui notes.txt             # your own text, in order
     > oui stat                  # everything recorded so far
+    > oui results               # the results of any past test
 
 Flags:
 
@@ -281,6 +282,26 @@ lists the last ten under Recent texts: when, how fast, how accurate, and
 what it was. Tests it leaves out are listed all the same, marked incognito
 or stopped.
 
+oui results opens any recorded test on the results screen it ended on. It
+lists them all, newest first, incognito ones marked ○ and stopped ones
+stopped; what you type filters them by day, kind and citation (or the text,
+where it cites nothing), every word of it having to match:
+
+    > oui results                   # pick one
+    > oui results -l                # open the latest at once
+
+    enter                    Open the test picked.
+    up/down, ctrl-n/ctrl-p   Move; page up/down, home and end too.
+    ctrl-w, ctrl-u           Delete a word of the filter, or all of it.
+    esc                      Quit.
+
+On an open test n turns to the next one down the list, which is older, and
+p to the one above it; o shows its text, i flags it incognito, esc goes back
+to the list and q quits. It is compared with the ten tests before it, not
+with later ones. Backspaces are not recorded, so where keys fell is worked
+out from the rest: now and then a typo's word shows a wrong key more or
+less than you typed.
+
 Rhythm is the mean gap between keys, its standard deviation within each
 test, and that deviation as a share of the mean: the higher it is, the more
 uneven the typing, whatever its speed.
@@ -369,6 +390,7 @@ FILES
 
     src/main.rs         CLI, config merge, terminal and the event loop
     src/read_app.rs     oui read: its texts, keys and event loop
+    src/results_app.rs  oui results: its list, keys and event loop
     src/session.rs      the typing state machine and keystroke log
     src/session/replay.rs
                         a recorded test as a session again
@@ -390,7 +412,7 @@ FILES
     src/extras.rs       --with punctuation, numbers, capitals, symbols
     src/keyboard.rs     layouts, character-to-key mapping, heatmap tiles
     src/plot.rs         the line chart, ported from plc
-    src/ui/             the typing and results screens
+    src/ui/             the typing, results and other screens
     resources/          word lists and bundled texts
     docs/design.md      design notes
 

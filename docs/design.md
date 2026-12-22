@@ -309,6 +309,11 @@ random words, or the whole text for a file; `-t` switches to a timed test.
   raw keystrokes, so stats are recomputed rather than trusted. Newer or
   unreadable lines are skipped. A cited passage's source is kept too, as an
   optional field, so older readers and records are unaffected.
+- Keystrokes are logged without the edits between them, so a record is
+  replayed (`session/replay.rs`) by inferring the fewest backspaces under
+  which every key falls where it was logged and the text ends as it was
+  submitted. Where a typo's input could have been one of several, that
+  picks one; a record no edits explain has no places nor slips.
 - A record may carry `flags`, plain strings so ones a build does not know
   survive a rewrite. `incognito` (`-i`, or `i` on the results, which
   rewrites the line in place) keeps a test out of `oui stat` unless

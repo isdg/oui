@@ -370,6 +370,8 @@ FILES
     src/main.rs         CLI, config merge, terminal and the event loop
     src/read_app.rs     oui read: its texts, keys and event loop
     src/session.rs      the typing state machine and keystroke log
+    src/session/replay.rs
+                        a recorded test as a session again
     src/stats.rs        WPM, accuracy, timeline, key and bigram tallies
     src/history.rs      the history.jsonl and reads.jsonl store
     src/read.rs         the reading test: its text, pages and clock

@@ -3,6 +3,10 @@
 
 use std::time::{Duration, Instant};
 
+mod replay;
+
+pub use replay::Recorded;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     Char(char),

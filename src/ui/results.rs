@@ -15,7 +15,7 @@ use ratatui::Frame;
 use super::{clock, lines, show, MAX_WIDTH};
 use crate::keyboard::{self, Layout, Measure, Theme};
 use crate::pace::{self, Letter};
-use crate::plot;
+use crate::plot::{self, Averages};
 use crate::practice::Target;
 use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
 use crate::typos::{Typo, Typos};
@@ -23,6 +23,9 @@ use crate::versus::{Past, Versus};
 
 /// Height of each band of the pace plot.
 const PACE_ROWS: usize = 4;
+/// The fewest letters a row of the pace plot holds beside the names of
+/// its averages; a narrower one goes without them.
+const NAMED_COLS: usize = 40;
 /// Letters the pace is taken over.
 const WINDOW: usize = 6;
 /// Entries per ranking.
@@ -102,7 +105,8 @@ pub fn draw(frame: &mut Frame, page: &Page) {
         Split::vertical([Length(1), Length(1), Fill(1), Length(1)]).areas(area);
     let used: u16 = head.iter().chain(&tail).map(height).sum();
     let room = usize::from(body.height.saturating_sub(used + 2));
-    let pace = pace_plot(page.letters, area.width, room);
+    let averages = Averages { avg: page.report.wpm, raw: page.report.raw_wpm };
+    let pace = pace_plot(page.letters, averages, area.width, room);
     let mut all = head;
     all.push(vec![pace]);
     all.extend(tail);
@@ -247,8 +251,13 @@ fn weak_spots(spots: &[Target]) -> Vec<String> {
 
 /// The pace over each letter as a braille line, the text under it in
 /// bands broken between words and a blank row apart, as many as `room`
-/// rows hold.
-fn pace_plot(letters: &[Letter], width: u16, room: usize) -> Section {
+/// rows hold. The test's `averages` are marked in each band.
+fn pace_plot(
+    letters: &[Letter],
+    averages: Averages,
+    width: u16,
+    room: usize,
+) -> Section {
     let title = format!("Pace — wpm over {WINDOW} letters");
     let mut out = vec![Line::from(rule(&title, usize::from(width)))];
     if letters.len() < 2 {
@@ -261,7 +270,18 @@ fn pace_plot(letters: &[Letter], width: u16, room: usize) -> Section {
     let top = PACE_ROWS as u64;
     let ticks: Vec<u64> = (0..=top).rev().map(|r| lo + step * r).collect();
     let label = ticks[0].to_string().len();
-    let cols = usize::from(width).saturating_sub(label + 2);
+    let line = plot::dot_row(averages.avg, lo, step, PACE_ROWS);
+    let marks = averages.place(line, &ticks);
+    let mut names: Vec<String> = (0..PACE_ROWS)
+        .map(|r| marks.label(r).map_or(String::new(), |m| format!(" {m}")))
+        .collect();
+    let widest = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
+    let mut cols = usize::from(width).saturating_sub(label + 2);
+    if cols >= NAMED_COLS + widest {
+        cols -= widest;
+    } else {
+        names.fill(String::new());
+    }
     let fit = ((room + 1) / (PACE_ROWS + 2)).max(1);
     let bands = bands(letters, cols);
     let dot = |v: f64| plot::dot(v, lo, step, PACE_ROWS);
@@ -276,8 +296,16 @@ fn pace_plot(letters: &[Letter], width: u16, room: usize) -> Section {
         }
         let mut canvas = plot::Canvas::new(ys.len(), PACE_ROWS);
         canvas.trace(&ys);
-        for ((row, _), tick) in canvas.render(false).into_iter().zip(&ticks) {
-            out.push(Line::from(format!("{tick:>label$} ┤{row}")));
+        for (r, (row, _)) in canvas.render(false).into_iter().enumerate() {
+            let axis = if r == marks.tick { '┿' } else { '┤' };
+            let mut spans =
+                vec![Span::raw(format!("{:>label$} {axis}", ticks[r]))];
+            match r == marks.line {
+                true => spans.extend(dashed(&row)),
+                false => spans.push(Span::raw(row)),
+            }
+            spans.push(Span::raw(names[r].clone()).dim());
+            out.push(Line::from(spans));
         }
         let mut text = vec![Span::raw(format!("{lo:>label$} └"))];
         text.extend(letters[range.clone()].iter().map(letter));
@@ -287,6 +315,22 @@ fn pace_plot(letters: &[Letter], width: u16, room: usize) -> Section {
         out.push(Line::from(text));
     }
     out
+}
+
+/// `row` with a dim dashed line in its blanks.
+fn dashed(row: &str) -> Vec<Span<'static>> {
+    let cells: Vec<char> = plot::dashed(row).chars().collect();
+    let dash = |c: &char| *c == plot::DASH;
+    let runs = cells.chunk_by(|a, b| dash(a) == dash(b));
+    let span = |run: &[char]| {
+        let text = Span::raw(run.iter().collect::<String>());
+        if dash(&run[0]) {
+            text.dim()
+        } else {
+            text
+        }
+    };
+    runs.map(span).collect()
 }
 
 /// The 2nd and 98th percentiles of `values`, so one pause or burst does
@@ -530,17 +574,54 @@ mod tests {
         text.chars().enumerate().map(letter).collect()
     }
 
+    const AVERAGES: Averages = Averages { avg: 118.0, raw: 124.0 };
+
+    #[test]
+    fn pace_marks_the_average_and_raw_in_every_band() {
+        let words = "the quick brown fox jumps over the lazy dog ".repeat(3);
+        let mut letters = steady(&words, 100);
+        let mut late = Duration::ZERO;
+        for (i, l) in letters.iter_mut().enumerate() {
+            late += MS * 60 * (i as u32 / 20 % 2);
+            l.at += late;
+        }
+        let averages = Averages { avg: 90.0, raw: 300.0 };
+        let plot = |width| -> (Vec<String>, Section) {
+            let section = pace_plot(&letters, averages, width, 100);
+            (section.iter().map(text).collect(), section)
+        };
+        let (rows, section) = plot(70);
+        let count = |rows: &[String], s: &str| {
+            rows.iter().filter(|r| r.contains(s)).count()
+        };
+        let bands = count(&rows, "└");
+        assert!(bands > 1);
+        for mark in [" avg 90", " raw 300 ↑", "┿"] {
+            assert_eq!(count(&rows, mark), bands, "{mark}: {rows:#?}");
+        }
+        let fits = |rows: &[String], width| {
+            rows.iter().all(|r| r.chars().count() <= width)
+        };
+        assert!(fits(&rows, 70), "{rows:#?}");
+        let mut dashes = section.iter().flat_map(|l| &l.spans);
+        let dash = dashes.find(|s| s.content.contains(plot::DASH)).unwrap();
+        assert!(dash.style.add_modifier.contains(Modifier::DIM));
+        let (narrow, _) = plot(40);
+        assert_eq!(count(&narrow, "avg"), 0, "no room to name them");
+        assert!(count(&narrow, "┄") > 0 && fits(&narrow, 40), "{narrow:#?}");
+    }
+
     #[test]
     fn pace_labels_every_row_over_the_text() {
         let letters = steady("the quick brown fox", 100);
-        let section = pace_plot(&letters, 60, 20);
+        let section = pace_plot(&letters, AVERAGES, 60, 20);
         let rows: Vec<String> = section.iter().map(text).collect();
         assert!(rows[0].starts_with("── Pace — wpm over 6 letters ──"));
         assert_eq!(rows[0].chars().count(), 60);
         assert_eq!(rows.len(), 1 + PACE_ROWS + 1, "one band");
         let labels: Vec<&str> = rows[1..]
             .iter()
-            .map(|r| r.split(['┤', '└']).next().unwrap().trim())
+            .map(|r| r.split(['┤', '┿', '└']).next().unwrap().trim())
             .collect();
         assert!(labels.iter().all(|l| l.parse::<u64>().is_ok()), "{labels:?}");
         assert!(rows.last().unwrap().ends_with("└the quick brown fox"));
@@ -553,7 +634,7 @@ mod tests {
     fn long_texts_wrap_between_words_as_far_as_room_allows() {
         let letters = steady("alpha beta gamma delta epsilon zeta", 120);
         let rows = |room| -> Vec<String> {
-            pace_plot(&letters, 20, room).iter().map(text).collect()
+            pace_plot(&letters, AVERAGES, 20, room).iter().map(text).collect()
         };
         let all = rows(100);
         let texts: Vec<&String> =
@@ -618,7 +699,7 @@ mod tests {
 
     #[test]
     fn pace_without_letters_says_so() {
-        let rows = pace_plot(&steady("a", 100), 60, 20);
+        let rows = pace_plot(&steady("a", 100), AVERAGES, 60, 20);
         assert_eq!(text(&rows[1]).trim(), "(no data)");
     }
 

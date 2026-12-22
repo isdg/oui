@@ -143,6 +143,9 @@ READING THE RESULTS
   - The plot is WPM over a trailing five-second window, so slowdowns show
     instead of averaging away. Rhythm is the mean gap between clean keys
     and how far the gaps stray from it.
+  - The dashed line across the plot is the test's WPM, avg, and the tick
+    on its axis the raw WPM. An arrow follows a value off the scale; a
+    narrow terminal drops the two names, not the marks.
   - Weak spots are the pairs of keys that cost the test the most time:
     each clean gap over the test's usual one, plus three usual gaps a
     miss. A pair is listed once it was missed, or timed twice. ␣ marks a

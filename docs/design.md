@@ -87,6 +87,9 @@ Three bands, top to bottom, under a one-line header:
   typed beside what to fix, speed at the left and accuracy at the right.
   Nothing is behind a key: both heatmaps show at once. Under 90 columns
   the sections stack in reading order and the bottom is cut.
+- **Pace** carries the test's WPM as a dim dashed line and its raw WPM as
+  a tick in every band, so slow stretches stand out against the test's
+  own speed. Their names take columns from the text only while 40 remain.
 - **Weak spots** rank the test's bigrams by practice's cost against the
   test's own baselines, so the screen needs no history; a bigram counts
   once missed or timed twice.

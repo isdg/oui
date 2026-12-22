@@ -1004,21 +1004,21 @@ fn setup(cli: &TestArgs, store: &Store) -> Result<Setup> {
         Source::Text(_) => "file".to_string(),
         _ => cli.mode.unwrap_or(Mode::Words).to_string(),
     };
-    let mut what = match mode.as_str() {
-        "words" | "file" => name.clone(),
-        _ => format!("{name} {mode}"),
-    };
-    if !with.is_empty() {
-        what = format!("{what} with {}", with.join(", "));
-    }
     let prose = matches!(
         source,
         Source::Text(_) | Source::Passages { .. } | Source::Funny(_)
     );
-    let plain = prose && cli.plain == Some(true);
-    if plain {
-        what.push_str(" plain");
-    }
+    let layout = cli.layout.unwrap_or_else(|| Layout::detect(source.words()));
+    let meta = Meta {
+        source: name,
+        mode,
+        with,
+        plain: prose && cli.plain == Some(true),
+        drill: false,
+        layout: layout.name().to_string(),
+        cite: None,
+    };
+    let mut what = meta.name();
     if !focus.is_empty() {
         let show =
             |&(a, b): &(char, char)| format!("{}{}", ui::show(a), ui::show(b));
@@ -1029,16 +1029,6 @@ fn setup(cli: &TestArgs, store: &Store) -> Result<Setup> {
         Limit::Words(n) => format!("{what} · {n} words"),
         Limit::Time(d) => format!("{what} · {}s", d.as_secs()),
         Limit::Passage => format!("{what} · one passage"),
-    };
-    let layout = cli.layout.unwrap_or_else(|| Layout::detect(source.words()));
-    let meta = Meta {
-        source: name,
-        mode,
-        with,
-        plain,
-        drill: false,
-        layout: layout.name().to_string(),
-        cite: None,
     };
     let (incognito, args) = (cli.incognito, cli.clone());
     Ok(Setup { source, limit, layout, title, meta, extras, incognito, args })

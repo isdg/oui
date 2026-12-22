@@ -288,6 +288,7 @@ fn pace_plot(
     let fit = ((room + 1) / (PACE_ROWS + 2)).max(1);
     let bands = bands(letters, cols);
     let dot = |v: f64| plot::dot(v, lo, step, PACE_ROWS);
+    let level = plot::level(dot(averages.avg));
     for (n, range) in bands.iter().take(fit).enumerate() {
         if n > 0 {
             out.push(Line::default());
@@ -299,14 +300,14 @@ fn pace_plot(
         }
         let mut canvas = plot::Canvas::new(ys.len(), PACE_ROWS);
         canvas.trace(&ys);
-        for (r, (row, _)) in canvas.render(false).into_iter().enumerate() {
+        for (r, (row, line)) in canvas.render(false).into_iter().enumerate() {
             let (tick, axis) = match r == raw_row {
                 true => (raw, '┿'),
                 false => (ticks[r], '┤'),
             };
             let mut spans = vec![Span::raw(format!("{tick:>label$} {axis}"))];
             if r == avg_row {
-                spans.extend(dashed(&row));
+                spans.extend(levelled(&row, &line, level));
                 spans.push(Span::raw(name.clone()).dim());
             } else {
                 spans.push(Span::raw(row));
@@ -323,20 +324,15 @@ fn pace_plot(
     out
 }
 
-/// `row` with a dim dashed line in its blanks.
-fn dashed(row: &str) -> Vec<Span<'static>> {
-    let cells: Vec<char> = plot::dashed(row).chars().collect();
-    let dash = |c: &char| *c == plot::DASH;
-    let runs = cells.chunk_by(|a, b| dash(a) == dash(b));
-    let span = |run: &[char]| {
-        let text = Span::raw(run.iter().collect::<String>());
-        if dash(&run[0]) {
-            text.dim()
-        } else {
-            text
-        }
+/// `row` with `cell` dim in its blanks, those `line` does not cross.
+fn levelled(row: &str, line: &[bool], cell: char) -> Vec<Span<'static>> {
+    let cells: Vec<(char, bool)> =
+        row.chars().zip(line.iter().copied()).collect();
+    let span = |run: &[(char, bool)]| match run[0].1 {
+        true => Span::raw(run.iter().map(|c| c.0).collect::<String>()),
+        false => Span::raw(cell.to_string().repeat(run.len())).dim(),
     };
-    runs.map(span).collect()
+    cells.chunk_by(|a, b| a.1 == b.1).map(span).collect()
 }
 
 /// The 2nd and 98th percentiles of `values`, so one pause or burst does
@@ -610,12 +606,17 @@ mod tests {
             rows.iter().all(|r| r.chars().count() <= width)
         };
         assert!(fits(&rows, 70), "{rows:#?}");
-        let mut dashes = section.iter().flat_map(|l| &l.spans);
-        let dash = dashes.find(|s| s.content.contains(plot::DASH)).unwrap();
-        assert!(dash.style.add_modifier.contains(Modifier::DIM));
+        let avg = section.iter().find(|l| text(l).contains("avg")).unwrap();
+        let dim = |s: &&Span| s.style.add_modifier.contains(Modifier::DIM);
+        let level = avg.spans.iter().find(dim).unwrap();
+        let mut dots = level.content.chars();
+        let dot = dots.next().unwrap();
+        assert!("⠉⠒⠤⣀".contains(dot) && dots.all(|c| c == dot), "{level:?}");
+        assert!(avg.spans.iter().any(|s| !dim(&s) && s.content != " "));
         let (narrow, _) = plot(40);
         assert_eq!(count(&narrow, "avg"), 0, "no room to name it");
-        assert!(count(&narrow, "┄") > 0 && fits(&narrow, 40), "{narrow:#?}");
+        assert!(fits(&narrow, 40), "{narrow:#?}");
+        assert!(count(&narrow, &dot.to_string().repeat(3)) > 0);
     }
 
     #[test]
@@ -642,7 +643,7 @@ mod tests {
         assert_eq!(at(&apart, &format!("{over} ┿")), 1, "{apart:#?}");
         let shared = rows(under, under);
         let row = &shared[at(&shared, "┿")];
-        assert!(row.contains('┄') && row.contains("avg"), "{shared:#?}");
+        assert!(row.contains("avg"), "{shared:#?}");
     }
 
     #[test]

@@ -206,6 +206,13 @@ pub struct Canvas {
 const BRAILLE: [[u8; 4]; 2] =
     [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
 
+/// A cell of a level line through [`dot`] `y`, as [`Canvas::trace`]
+/// draws one.
+pub fn level(y: usize) -> char {
+    let bits = BRAILLE[0][3 - y % 4] | BRAILLE[1][3 - y % 4];
+    char::from_u32(0x2800 + u32::from(bits)).unwrap_or(' ')
+}
+
 impl Canvas {
     /// A blank canvas wide enough for `dots` columns of dots.
     pub fn new(dots: usize, rows: usize) -> Self {
@@ -450,6 +457,16 @@ mod tests {
         let mut flat = Canvas::new(1, 1);
         flat.trace(&[2]);
         assert_eq!(text(&flat, false), ["⠂"]);
+    }
+
+    #[test]
+    fn a_level_cell_is_a_flat_trace() {
+        for y in 0..8 {
+            let mut canvas = Canvas::new(2, 2);
+            canvas.trace(&[y, y]);
+            let rows = text(&canvas, false);
+            assert_eq!(rows[1 - y / 4], level(y).to_string());
+        }
     }
 
     #[test]

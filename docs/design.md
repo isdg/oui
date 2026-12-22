@@ -87,9 +87,9 @@ Three bands, top to bottom, under a one-line header:
   typed beside what to fix, speed at the left and accuracy at the right.
   Nothing is behind a key: both heatmaps show at once. Under 90 columns
   the sections stack in reading order and the bottom is cut.
-- **Pace** carries the test's WPM as a dim dashed line and its raw WPM as
-  a tick in every band, so slow stretches stand out against the test's
-  own speed. Raw is a number on the axis, in place of its row's label, so
+- **Pace** carries the test's WPM as a dim line in the curve's own dots,
+  level to a quarter of a row, and its raw WPM as a tick in every band,
+  so slow stretches stand out against the test's own speed. Raw is a number on the axis, in place of its row's label, so
   the two never share a name; avg's takes columns from the text only
   while 40 remain.
 - **Weak spots** rank the test's bigrams by practice's cost against the

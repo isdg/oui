@@ -318,22 +318,33 @@ pub fn buckets(len: usize, width: usize) -> impl Iterator<Item = Range<usize>> {
     (0..width).map(move |i| edge(i)..edge(i + 1))
 }
 
-/// `line` with the characters from `skip` on drawn in the ANSI 256
-/// colours of `colours`, one per character; `None` and blanks stay plain.
-pub fn tint(line: &str, skip: usize, colours: &[Option<u8>]) -> String {
+/// How [`tint`] draws a character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    /// One of the ANSI 256 colours.
+    Colour(u8),
+    /// The terminal's own text colour, dimmed.
+    Dim,
+}
+
+/// `line` with the characters from `skip` on drawn in `inks`, one per
+/// character; `None` and blanks stay plain.
+pub fn tint(line: &str, skip: usize, inks: &[Option<Ink>]) -> String {
     let mut out = String::with_capacity(line.len());
     let mut open = None;
     for (i, c) in line.chars().enumerate() {
-        let colour = i.checked_sub(skip).and_then(|i| *colours.get(i)?);
-        let colour = colour.filter(|_| c != ' ');
-        if colour != open {
+        let ink = i.checked_sub(skip).and_then(|i| *inks.get(i)?);
+        let ink = ink.filter(|_| c != ' ');
+        if ink != open {
             if open.is_some() {
                 out.push_str("\x1b[0m");
             }
-            if let Some(n) = colour {
-                let _ = write!(out, "\x1b[38;5;{n}m");
-            }
-            open = colour;
+            let _ = match ink {
+                Some(Ink::Colour(n)) => write!(out, "\x1b[38;5;{n}m"),
+                Some(Ink::Dim) => write!(out, "\x1b[2m"),
+                None => Ok(()),
+            };
+            open = ink;
         }
         out.push(c);
     }
@@ -510,12 +521,14 @@ mod tests {
 
     #[test]
     fn tint_colours_runs_past_the_label() {
-        let colours = [Some(1), Some(1), Some(2), Some(2), None];
+        let [one, two] = [1, 2].map(|n| Some(Ink::Colour(n)));
+        let colours = [one, one, two, two, None];
         assert_eq!(
             tint("7 ┤●─ ╮╰", 3, &colours),
             "7 ┤\x1b[38;5;1m●─\x1b[0m \x1b[38;5;2m╮\x1b[0m╰"
         );
         assert_eq!(tint("ab", 0, &[]), "ab");
+        assert_eq!(tint("ab", 1, &[Some(Ink::Dim)]), "a\x1b[2mb\x1b[0m");
     }
 
     #[test]

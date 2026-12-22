@@ -12,7 +12,7 @@ use crate::fingering::{Fingering, Mark, Marked};
 use crate::geometry::{self, Finger, Geometry};
 use crate::history::{Meta, Record};
 use crate::keyboard::{self, Key, Layout, Measure, Theme};
-use crate::plot;
+use crate::plot::{self, Ink};
 use crate::practice::Target;
 use crate::reads::{self, ReadRecord, PASS};
 use crate::stats::{self, Report, Tally, CHARS_PER_WORD};
@@ -672,6 +672,10 @@ fn wpm_plot(
         let cpm = wpm * CHARS_PER_WORD as u64;
         let mark = chart.marks.label(row).map(|m| format!("  {m}"));
         let mark = mark.unwrap_or_default();
+        let mark = match modes {
+            Some(_) => plot::tint(&mark, 0, &vec![Some(Ink::Dim); mark.len()]),
+            None => mark,
+        };
         let _ = writeln!(out, "     {line}{sep} {cpm}{mark}");
     }
     let axis = plot::axis(chart.label + 2, chart.cols, chart.per_col);
@@ -684,7 +688,11 @@ fn wpm_plot(
             }
         }
         let key = |m: &&str| {
-            plot::tint(&format!("● {m}"), 0, &[Some(mode_colour(m))])
+            plot::tint(
+                &format!("● {m}"),
+                0,
+                &[Some(Ink::Colour(mode_colour(m)))],
+            )
         };
         let keys: Vec<String> = seen.iter().map(key).collect();
         let indent = " ".repeat(chart.label + 7);
@@ -741,23 +749,24 @@ fn steps<'a>(
     let ticks = plot::ticks(lo, max, PLOT_ROWS);
     let avg = averages.avg.round() as u64;
     let marks = averages.place(plot::line_row(avg, lo, max, PLOT_ROWS), &ticks);
-    let tint = |line: &str| {
-        let colour = |(c, mode): (char, &&str)| match c {
-            plot::DASH => Some(BAND_COLOUR),
-            _ => Some(mode_colour(mode)),
+    let draw = |line: &str, average: bool| {
+        let (axis, cells) = line.split_at(label + 1 + '┤'.len_utf8());
+        if modes.is_none() {
+            let dashed = average.then(|| plot::dashed(cells));
+            return format!("{axis}{}", dashed.as_deref().unwrap_or(cells));
+        }
+        let ink = |(c, mode): (char, &&str)| match c {
+            ' ' if average => ('─', Some(Ink::Dim)),
+            _ => (c, Some(Ink::Colour(mode_colour(mode)))),
         };
-        let cells = line.chars().skip(label + 2).zip(&shown);
-        let colours: Vec<_> = cells.map(colour).collect();
-        plot::tint(line, label + 2, &colours)
+        let (cells, inks): (String, Vec<_>) =
+            cells.chars().zip(&shown).map(ink).unzip();
+        format!("{axis}{}", plot::tint(&cells, 0, &inks))
     };
     let lines = plot::line_chart_from(lo, max, PLOT_ROWS, &values, &fmt);
     let lines = lines.iter().enumerate().map(|(row, line)| match row {
         PLOT_ROWS => line.clone(),
-        _ if row == marks.line => {
-            let (axis, cells) = line.split_at(label + 1 + '┤'.len_utf8());
-            tint(&format!("{axis}{}", plot::dashed(cells)))
-        }
-        _ => tint(line),
+        _ => draw(line, row == marks.line),
     });
     Chart {
         lines: lines.collect(),
@@ -824,20 +833,23 @@ fn braille<'a>(
     ticks.push(lo);
     let line = plot::dot_row(averages.avg, lo, step, PLOT_ROWS);
     let marks = averages.place(line, &ticks);
-    let tint = |(i, (row, line)): (usize, (String, Vec<bool>))| {
-        let row = if i == marks.line { plot::dashed(&row) } else { row };
+    let level = plot::level(plot::dot(averages.avg, lo, step, PLOT_ROWS));
+    let draw = |(i, (row, line)): (usize, (String, Vec<bool>))| {
+        let average = i == marks.line;
         if modes.is_none() {
-            return row;
+            return if average { plot::dashed(&row) } else { row };
         }
-        let colour = |(&hot, mode): (&bool, &&str)| match hot {
-            true => Some(mode_colour(mode)),
-            false => Some(BAND_COLOUR),
+        let ink = |((c, &hot), mode): ((char, &bool), &&str)| match c {
+            _ if hot => (c, Some(Ink::Colour(mode_colour(mode)))),
+            ' ' if average => (level, Some(Ink::Dim)),
+            _ => (c, Some(Ink::Colour(BAND_COLOUR))),
         };
-        let colours: Vec<_> = line.iter().zip(&shown).map(colour).collect();
-        plot::tint(&row, 0, &colours)
+        let cells = row.chars().zip(&line).zip(&shown);
+        let (cells, inks): (String, Vec<_>) = cells.map(ink).unzip();
+        plot::tint(&cells, 0, &inks)
     };
     let rows = canvas.render(modes.is_none());
-    let rows = rows.into_iter().enumerate().map(tint);
+    let rows = rows.into_iter().enumerate().map(draw);
     let label = ticks[0].to_string().len();
     let fmt = |v: u64| v.to_string();
     Chart {
@@ -1244,6 +1256,14 @@ mod tests {
         rows.map(|l| l.split(['┤', '┼', '┿', '├']).nth(1).unwrap()).collect()
     }
 
+    /// `line` without its ANSI colours.
+    fn bare(line: &str) -> String {
+        let mut parts = line.split('\x1b');
+        let first = parts.next().unwrap_or_default().to_string();
+        let rest = parts.filter_map(|p| p.split_once('m')).map(|(_, t)| t);
+        first + &rest.collect::<String>()
+    }
+
     #[test]
     fn the_average_is_a_line_and_raw_a_tick() {
         let test = |(i, (wpm, raw_wpm)): (usize, (f64, f64))| Record {
@@ -1260,8 +1280,9 @@ mod tests {
             for (colour, by) in [(false, None), (true, None), (false, by)] {
                 let view = View { plot, colour, by, ..summary() };
                 let out = render_all(&records, &view);
+                assert!(!colour || !out.contains(plot::DASH), "{out}");
                 let row = |mark: &str| {
-                    let row = out.lines().find(|l| l.contains(mark));
+                    let row = out.lines().find(|l| bare(l).contains(mark));
                     row.unwrap_or_else(|| panic!("no {mark}: {out}"))
                 };
                 assert!(row("raw 75").contains('┿'), "{out}");
@@ -1274,7 +1295,15 @@ mod tests {
         let line = out.lines().find(|l| l.contains("avg 70")).unwrap();
         assert!(line.contains('┄') && !line.contains('┿'), "{out}");
         let out = render_all(&records, &View { colour: true, ..summary() });
-        assert!(out.contains("\x1b[38;5;239m┄"), "{out}");
+        assert!(out.contains("\x1b[2m─"), "{out}");
+        assert!(out.contains("\x1b[2mavg\x1b[0m"), "{out}");
+        let wide: Vec<Record> = (0..20)
+            .map(|i| test((i, (if i < 10 { 60.0 } else { 80.0 }, 90.0))))
+            .collect();
+        let view = View { colour: true, plot: Plot::Dots, ..summary() };
+        let out = render_all(&wide, &view);
+        let level = plot::level(plot::dot(70.0, 60, 3, PLOT_ROWS));
+        assert!(out.contains(&format!("\x1b[2m{level}")), "{out}");
     }
 
     #[test]

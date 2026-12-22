@@ -15,14 +15,18 @@ use ratatui::Frame;
 use super::{clock, lines, show, MAX_WIDTH};
 use crate::keyboard::{self, Layout, Measure, Theme};
 use crate::pace::{self, Letter};
-use crate::plot::{self, Averages};
+use crate::plot::{self, Around, Averages};
 use crate::practice::Target;
 use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
 use crate::typos::{Typo, Typos};
 use crate::versus::{Past, Versus};
 
-/// Height of each band of the pace plot.
+/// Rows of the scale of each band of the pace plot.
 const PACE_ROWS: usize = 4;
+/// Rows of a band: the scale's, and the average's own.
+const BAND_ROWS: usize = PACE_ROWS + 1;
+/// What the average's line is named.
+const AVERAGE: &str = " avg";
 /// The fewest letters a row of the pace plot holds beside the name of
 /// its average; a narrower one goes without it.
 const NAMED_COLS: usize = 40;
@@ -251,8 +255,9 @@ fn weak_spots(spots: &[Target]) -> Vec<String> {
 
 /// The pace over each letter as a braille line, the text under it in
 /// bands broken between words and a blank row apart, as many as `room`
-/// rows hold. In each band a line marks the test's average
-/// and a tick on the axis, under its own number, the raw one.
+/// rows hold. In each band the test's average is a line in a
+/// row of its own, the pace over or under it, and the raw one a tick on
+/// the axis under its own number.
 fn pace_plot(
     letters: &[Letter],
     averages: Averages,
@@ -267,28 +272,26 @@ fn pace_plot(
     }
     let pace = pace::pace(letters, WINDOW);
     let (least, most) = clipped(&pace);
-    let (lo, step) = plot::scale(least, most, PACE_ROWS);
-    let top = PACE_ROWS as u64;
-    let ticks: Vec<u64> = (0..=top).rev().map(|r| lo + step * r).collect();
-    let avg_row = plot::dot_row(averages.avg, lo, step, PACE_ROWS);
+    let avg = averages.avg.round() as u64;
     let raw = averages.raw.round() as u64;
-    // Not its dot's row, which rounds down onto the average's.
-    let raw_row =
-        ticks[..PACE_ROWS].iter().rposition(|&t| t >= raw).unwrap_or(0);
-    let label = ticks[0].max(raw).to_string().len();
-    let mut name =
-        format!(" {}", plot::named("avg", averages.avg, lo, ticks[0]));
-    let named = name.chars().count();
-    let mut cols = usize::from(width).saturating_sub(label + 2);
-    if cols >= NAMED_COLS + named {
-        cols -= named;
-    } else {
-        name.clear();
+    let most = if raw > avg { most.max((avg + 1) as f64) } else { most };
+    let scale = Around::new(avg, least, most, PACE_ROWS);
+    let mut labels = scale.labels();
+    let mut raw_row = scale.row();
+    if raw > avg {
+        let over = &labels[..scale.row()];
+        raw_row = over.iter().rposition(|&l| l >= raw).unwrap_or(0);
+        labels[raw_row] = raw;
     }
-    let fit = ((room + 1) / (PACE_ROWS + 2)).max(1);
+    let label = labels.iter().max().map_or(0, |l| l.to_string().len());
+    let mut cols = usize::from(width).saturating_sub(label + 2);
+    let named = AVERAGE.chars().count();
+    let name = if cols >= NAMED_COLS + named { AVERAGE } else { "" };
+    cols -= name.chars().count();
+    let fit = ((room + 1) / (BAND_ROWS + 2)).max(1);
     let bands = bands(letters, cols);
-    let dot = |v: f64| plot::dot(v, lo, step, PACE_ROWS);
-    let level = plot::level(dot(averages.avg));
+    // Halfway up its row.
+    let level = plot::level(2);
     for (n, range) in bands.iter().take(fit).enumerate() {
         if n > 0 {
             out.push(Line::default());
@@ -296,25 +299,24 @@ fn pace_plot(
         let mut ys = Vec::with_capacity(range.len() * 2);
         for i in range.clone() {
             let next = pace.get(i + 1).copied().unwrap_or(pace[i]);
-            ys.extend([dot(pace[i]), dot((pace[i] + next) / 2.0)]);
+            let half = (pace[i] + next) / 2.0;
+            ys.extend([scale.dot(pace[i]), scale.dot(half)]);
         }
-        let mut canvas = plot::Canvas::new(ys.len(), PACE_ROWS);
+        let mut canvas = plot::Canvas::new(ys.len(), BAND_ROWS);
         canvas.trace(&ys);
         for (r, (row, line)) in canvas.render(false).into_iter().enumerate() {
-            let (tick, axis) = match r == raw_row {
-                true => (raw, '┿'),
-                false => (ticks[r], '┤'),
-            };
-            let mut spans = vec![Span::raw(format!("{tick:>label$} {axis}"))];
-            if r == avg_row {
+            let axis = if r == raw_row { '┿' } else { '┤' };
+            let mut spans =
+                vec![Span::raw(format!("{:>label$} {axis}", labels[r]))];
+            if r == scale.row() {
                 spans.extend(levelled(&row, &line, level));
-                spans.push(Span::raw(name.clone()).dim());
+                spans.push(Span::raw(name).dim());
             } else {
                 spans.push(Span::raw(row));
             }
             out.push(Line::from(spans));
         }
-        let mut text = vec![Span::raw(format!("{lo:>label$} └"))];
+        let mut text = vec![Span::raw(format!("{:>label$} └", ""))];
         text.extend(letters[range.clone()].iter().map(letter));
         if n + 1 == fit && bands.len() > fit {
             text.push(Span::raw("…").dim());
@@ -324,12 +326,14 @@ fn pace_plot(
     out
 }
 
-/// `row` with `cell` dim in its blanks, those `line` does not cross.
+/// `row` with `cell` dim in its blanks, and under what `line` crosses it.
 fn levelled(row: &str, line: &[bool], cell: char) -> Vec<Span<'static>> {
     let cells: Vec<(char, bool)> =
         row.chars().zip(line.iter().copied()).collect();
     let span = |run: &[(char, bool)]| match run[0].1 {
-        true => Span::raw(run.iter().map(|c| c.0).collect::<String>()),
+        true => Span::raw(
+            run.iter().map(|c| plot::overlay(c.0, cell)).collect::<String>(),
+        ),
         false => Span::raw(cell.to_string().repeat(run.len())).dim(),
     };
     cells.chunk_by(|a, b| a.1 == b.1).map(span).collect()
@@ -598,7 +602,7 @@ mod tests {
         };
         let bands = count(&rows, "└");
         assert!(bands > 1);
-        for mark in [" avg 90", "300 ┿", "┿"] {
+        for mark in [" avg", " 90 ┤⠒", "300 ┿", "┿"] {
             assert_eq!(count(&rows, mark), bands, "{mark}: {rows:#?}");
         }
         assert_eq!(count(&rows, "raw"), 0, "named by the axis alone");
@@ -620,30 +624,28 @@ mod tests {
     }
 
     #[test]
-    fn raw_ticks_the_axis_apart_from_the_average() {
+    fn the_pace_enters_the_average_row_only_to_cross_it() {
         let mut letters = steady("one downside of migration mode", 80);
         for (i, l) in letters.iter_mut().enumerate() {
-            l.at += MS * 300 * (i as u32).saturating_sub(20);
+            l.at += MS * 100 * (i as u32).saturating_sub(15);
         }
-        let rows = |avg, raw| -> Vec<String> {
+        let row = |avg, raw| -> (Vec<String>, usize) {
             let section = pace_plot(&letters, Averages { avg, raw }, 70, 20);
-            section[1..=PACE_ROWS].iter().map(text).collect()
+            let rows = section[1..=BAND_ROWS].iter().map(text);
+            let rows: Vec<String> = rows.collect();
+            let at = rows.iter().position(|r| r.ends_with(" avg")).unwrap();
+            (rows, at)
         };
-        let at = |rows: &[String], s: &str| {
-            rows.iter().position(|r| r.contains(s)).unwrap()
-        };
-        let plain = rows(1.0, 1.0);
-        let ticks: Vec<u64> = plain[..PACE_ROWS - 1]
-            .iter()
-            .map(|r| r.split_whitespace().next().unwrap().parse().unwrap())
-            .collect();
-        let (over, under) = (ticks[2] as f64 + 1.0, ticks[2] as f64 - 1.0);
-        let apart = rows(under, over);
-        assert_eq!(at(&apart, "avg"), 2, "{apart:#?}");
-        assert_eq!(at(&apart, &format!("{over} ┿")), 1, "{apart:#?}");
-        let shared = rows(under, under);
-        let row = &shared[at(&shared, "┿")];
-        assert!(row.contains("avg"), "{shared:#?}");
+        let (rows, at) = row(100.0, 108.0);
+        assert!(rows[at].starts_with("100 ┤⠒⠒⠒"), "{rows:#?}");
+        assert!(rows[at - 1].starts_with("108 ┿"), "{rows:#?}");
+        let line = rows[at].trim_end_matches(" avg").split('┤').nth(1);
+        let crossed = line.unwrap().chars().filter(|&c| c != '⠒').count();
+        assert!((1..=2).contains(&crossed), "{rows:#?}");
+        let (rows, at) = row(100.0, 100.0);
+        assert!(rows[at].starts_with("100 ┿"), "{rows:#?}");
+        let (rows, at) = row(20.0, 30.0);
+        assert_eq!(at, BAND_ROWS - 1, "all of it faster: {rows:#?}");
     }
 
     #[test]
@@ -653,8 +655,8 @@ mod tests {
         let rows: Vec<String> = section.iter().map(text).collect();
         assert!(rows[0].starts_with("── Pace — wpm over 6 letters ──"));
         assert_eq!(rows[0].chars().count(), 60);
-        assert_eq!(rows.len(), 1 + PACE_ROWS + 1, "one band");
-        let labels: Vec<&str> = rows[1..]
+        assert_eq!(rows.len(), 1 + BAND_ROWS + 1, "one band");
+        let labels: Vec<&str> = rows[1..=BAND_ROWS]
             .iter()
             .map(|r| r.split(['┤', '┿', '└']).next().unwrap().trim())
             .collect();
@@ -677,15 +679,15 @@ mod tests {
         let words: Vec<&str> =
             texts.iter().map(|r| r.split('└').nth(1).unwrap()).collect();
         assert_eq!(words, ["alpha beta ", "gamma delta ", "epsilon zeta"]);
-        let band = PACE_ROWS + 1;
+        let band = BAND_ROWS + 1;
         let gaps: Vec<usize> =
             (1..all.len()).filter(|&i| all[i].is_empty()).collect();
         assert_eq!(gaps, [1 + band, 2 + 2 * band], "a blank row apart");
         let two = rows(2 * band + 1);
         assert_eq!(two.len(), 1 + 2 * band + 1, "{two:#?}");
         assert!(two.last().unwrap().ends_with("gamma delta …"));
-        let cut = rows(PACE_ROWS + 1);
-        assert_eq!(cut.len(), 1 + PACE_ROWS + 1);
+        let cut = rows(BAND_ROWS + 1);
+        assert_eq!(cut.len(), 1 + BAND_ROWS + 1);
         assert!(cut.last().unwrap().ends_with("alpha beta …"), "{cut:?}");
     }
 

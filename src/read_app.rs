@@ -58,7 +58,7 @@ pub struct ReadArgs {
     /// Read FILE from its start again.
     #[arg(short, long, requires = "file")]
     restart: bool,
-    /// Record nothing: the test stays out of reads.jsonl and `oui stat`.
+    /// Record the test flagged incognito, which keeps it out of `oui stat`.
     #[arg(short, long)]
     incognito: bool,
 }

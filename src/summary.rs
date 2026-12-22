@@ -199,6 +199,9 @@ pub fn render(records: &[Record], typed: &[Record], view: &View) -> String {
         let _ = writeln!(out, "     Rhythm       : {rhythm}");
     }
 
+    let raws: Vec<f64> =
+        records.iter().filter(|r| r.completed).map(|r| r.raw_wpm).collect();
+    let averages = plot::Averages { avg: mean(&wpms), raw: mean(&raws) };
     match view.by {
         None => {
             let modes: Vec<Vec<&str>> = records
@@ -208,7 +211,7 @@ pub fn render(records: &[Record], typed: &[Record], view: &View) -> String {
                 .collect();
             let modes = view.colour.then_some(modes.as_slice());
             let title = "per completed test";
-            out.push_str(&wpm_plot(title, &wpms, modes, view.plot));
+            out.push_str(&wpm_plot(title, &wpms, averages, modes, view.plot));
         }
         Some(period) => {
             let groups = group(records, period);
@@ -219,7 +222,7 @@ pub fn render(records: &[Record], typed: &[Record], view: &View) -> String {
                 .unzip();
             let modes = view.colour.then_some(modes.as_slice());
             let title = format!("mean per {}", period.name());
-            out.push_str(&wpm_plot(&title, &means, modes, view.plot));
+            out.push_str(&wpm_plot(&title, &means, averages, modes, view.plot));
         }
     }
     out.push_str(&recent_texts(typed));
@@ -625,12 +628,14 @@ fn capitalise(word: &str) -> String {
         .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
-/// The WPM trend, with the same scale in CPM down its right side; with
+/// The WPM trend, with the same scale in CPM down its right side and the
+/// `averages` of the tests behind it marked; with
 /// `modes`, the tests behind each value, every column is drawn in the
 /// colour of the mode most of its tests were in.
 fn wpm_plot(
     title: &str,
     wpms: &[f64],
+    averages: plot::Averages,
     modes: Option<&[Vec<&str>]>,
     style: Plot,
 ) -> String {
@@ -647,19 +652,27 @@ fn wpm_plot(
         return out;
     }
     let chart = match style {
-        Plot::Steps => steps(wpms, modes),
-        Plot::Dots => dots(wpms, modes),
-        Plot::Ribbon => ribbon(wpms, modes, half),
+        Plot::Steps => steps(wpms, averages, modes),
+        Plot::Dots => dots(wpms, averages, modes),
+        Plot::Ribbon => ribbon(wpms, averages, modes, half),
     };
     let rows = chart.lines.iter().zip(chart.ticks);
     for (row, (line, wpm)) in rows.enumerate() {
+        let ticked = row == chart.marks.tick;
+        let line = match ticked {
+            true => &line.replacen(['┼', '┤'], "┿", 1),
+            false => line,
+        };
         let sep = match row {
+            _ if ticked => '┿',
             0 => '┼',
             PLOT_ROWS => '┘',
             _ => '├',
         };
         let cpm = wpm * CHARS_PER_WORD as u64;
-        let _ = writeln!(out, "     {line}{sep} {cpm}");
+        let mark = chart.marks.label(row).map(|m| format!("  {m}"));
+        let mark = mark.unwrap_or_default();
+        let _ = writeln!(out, "     {line}{sep} {cpm}{mark}");
     }
     let axis = plot::axis(chart.label + 2, chart.cols, chart.per_col);
     let _ = writeln!(out, "{}", format!("     {axis}").trim_end());
@@ -686,6 +699,8 @@ struct Chart<'a> {
     lines: Vec<String>,
     /// The WPM each of `lines` is labelled with.
     ticks: Vec<u64>,
+    /// Where the averages go on `lines`.
+    marks: plot::Marks,
     /// Width of the labels left of the plot.
     label: usize,
     cols: usize,
@@ -710,7 +725,11 @@ fn dominant_per<'a>(
     points.chunks(per).map(column).collect()
 }
 
-fn steps<'a>(wpms: &[f64], modes: Option<&[Vec<&'a str>]>) -> Chart<'a> {
+fn steps<'a>(
+    wpms: &[f64],
+    averages: plot::Averages,
+    modes: Option<&[Vec<&'a str>]>,
+) -> Chart<'a> {
     let samples = plot::resample(wpms, PLOT_COLS);
     let values: Vec<u64> = samples.iter().map(|v| v.round() as u64).collect();
     let max = values.iter().copied().max().unwrap_or(0);
@@ -719,16 +738,31 @@ fn steps<'a>(wpms: &[f64], modes: Option<&[Vec<&'a str>]>) -> Chart<'a> {
     let fmt = |v: u64| v.to_string();
     let label = max.max(lo + 1).to_string().len().max(lo.to_string().len());
     let shown = dominant_per(modes, PLOT_COLS, 1);
-    let columns: Vec<Option<u8>> =
-        shown.iter().map(|m| Some(mode_colour(m))).collect();
+    let ticks = plot::ticks(lo, max, PLOT_ROWS);
+    let avg = averages.avg.round() as u64;
+    let marks = averages.place(plot::line_row(avg, lo, max, PLOT_ROWS), &ticks);
+    let tint = |line: &str| {
+        let colour = |(c, mode): (char, &&str)| match c {
+            plot::DASH => Some(BAND_COLOUR),
+            _ => Some(mode_colour(mode)),
+        };
+        let cells = line.chars().skip(label + 2).zip(&shown);
+        let colours: Vec<_> = cells.map(colour).collect();
+        plot::tint(line, label + 2, &colours)
+    };
     let lines = plot::line_chart_from(lo, max, PLOT_ROWS, &values, &fmt);
     let lines = lines.iter().enumerate().map(|(row, line)| match row {
         PLOT_ROWS => line.clone(),
-        _ => plot::tint(line, label + 2, &columns),
+        _ if row == marks.line => {
+            let (axis, cells) = line.split_at(label + 1 + '┤'.len_utf8());
+            tint(&format!("{axis}{}", plot::dashed(cells)))
+        }
+        _ => tint(line),
     });
     Chart {
         lines: lines.collect(),
-        ticks: plot::ticks(lo, max, PLOT_ROWS),
+        ticks,
+        marks,
         label,
         cols: values.len(),
         per_col: wpms.len() as f64 / values.len() as f64,
@@ -737,20 +771,25 @@ fn steps<'a>(wpms: &[f64], modes: Option<&[Vec<&'a str>]>) -> Chart<'a> {
 }
 
 /// The trend as a braille line, two values to a column.
-fn dots<'a>(wpms: &[f64], modes: Option<&[Vec<&'a str>]>) -> Chart<'a> {
+fn dots<'a>(
+    wpms: &[f64],
+    averages: plot::Averages,
+    modes: Option<&[Vec<&'a str>]>,
+) -> Chart<'a> {
     let points = plot::resample(wpms, PLOT_COLS * 2);
     let (lo, step) = plot::scale(least(&points), most(&points), PLOT_ROWS);
     let ys: Vec<usize> =
         points.iter().map(|&v| plot::dot(v, lo, step, PLOT_ROWS)).collect();
     let mut canvas = plot::Canvas::new(points.len(), PLOT_ROWS);
     canvas.trace(&ys);
-    braille(&canvas, (lo, step), wpms.len(), modes)
+    braille(&canvas, (lo, step), wpms.len(), averages, modes)
 }
 
 /// The rolling median of `half` values either side, in braille over a
 /// band from the lower quartile to the upper.
 fn ribbon<'a>(
     wpms: &[f64],
+    averages: plot::Averages,
     modes: Option<&[Vec<&'a str>]>,
     half: usize,
 ) -> Chart<'a> {
@@ -765,7 +804,7 @@ fn ribbon<'a>(
     }
     let median: Vec<usize> = spread.iter().map(|q| y(q[1])).collect();
     canvas.trace(&median);
-    braille(&canvas, (lo, step), wpms.len(), modes)
+    braille(&canvas, (lo, step), wpms.len(), averages, modes)
 }
 
 /// `canvas`, two of the points `n` values were resampled to a column,
@@ -775,11 +814,18 @@ fn braille<'a>(
     canvas: &plot::Canvas,
     (lo, step): (u64, u64),
     n: usize,
+    averages: plot::Averages,
     modes: Option<&[Vec<&'a str>]>,
 ) -> Chart<'a> {
     let (cols, points) = (canvas.cols(), n.min(PLOT_COLS * 2));
     let shown = dominant_per(modes, points, 2);
-    let tint = |(row, line): (String, Vec<bool>)| {
+    let top = PLOT_ROWS as u64;
+    let mut ticks: Vec<u64> = (0..top).map(|r| lo + step * (top - r)).collect();
+    ticks.push(lo);
+    let line = plot::dot_row(averages.avg, lo, step, PLOT_ROWS);
+    let marks = averages.place(line, &ticks);
+    let tint = |(i, (row, line)): (usize, (String, Vec<bool>))| {
+        let row = if i == marks.line { plot::dashed(&row) } else { row };
         if modes.is_none() {
             return row;
         }
@@ -790,15 +836,14 @@ fn braille<'a>(
         let colours: Vec<_> = line.iter().zip(&shown).map(colour).collect();
         plot::tint(&row, 0, &colours)
     };
-    let rows = canvas.render(modes.is_none()).into_iter().map(tint);
-    let top = PLOT_ROWS as u64;
-    let mut ticks: Vec<u64> = (0..top).map(|r| lo + step * (top - r)).collect();
-    ticks.push(lo);
+    let rows = canvas.render(modes.is_none());
+    let rows = rows.into_iter().enumerate().map(tint);
     let label = ticks[0].to_string().len();
     let fmt = |v: u64| v.to_string();
     Chart {
         lines: plot::frame(&ticks, rows.collect(), cols, label, &fmt),
         ticks,
+        marks,
         label,
         cols,
         per_col: 2.0 * n as f64 / points as f64,
@@ -1178,20 +1223,58 @@ mod tests {
         for plot in [Plot::Steps, Plot::Dots, Plot::Ribbon] {
             let out = render_all(&records, &View { plot, ..summary() });
             let rows: Vec<&str> =
-                out.lines().filter(|l| l.contains(['┤', '┼', '└'])).collect();
+                out.lines().filter(|l| l.contains(AXIS)).collect();
             assert_eq!(rows.len(), PLOT_ROWS + 1, "{out}");
             for row in rows {
-                let ends: Vec<&str> = row.split_whitespace().collect();
-                let wpm: u64 = ends[0].parse().unwrap();
-                let cpm: u64 = ends.last().unwrap().parse().unwrap();
+                let number = |s: &str| -> u64 {
+                    s.split_whitespace().next().unwrap().parse().unwrap()
+                };
+                let right = row.rsplit(['├', '┼', '┿', '┘']).next();
+                let (wpm, cpm) = (number(row), number(right.unwrap()));
                 assert_eq!(cpm, wpm * 5, "{row}");
             }
         }
     }
 
+    /// What the left axis of a plot's rows is drawn with.
+    const AXIS: [char; 4] = ['┤', '┼', '┿', '└'];
+
     fn plotted(out: &str) -> Vec<&str> {
-        let rows = out.lines().filter(|l| l.contains(['┤', '┼']));
-        rows.map(|l| l.split(['┤', '┼', '├']).nth(1).unwrap()).collect()
+        let rows = out.lines().filter(|l| l.contains(['┤', '┼', '┿']));
+        rows.map(|l| l.split(['┤', '┼', '┿', '├']).nth(1).unwrap()).collect()
+    }
+
+    #[test]
+    fn the_average_is_a_line_and_raw_a_tick() {
+        let test = |(i, (wpm, raw_wpm)): (usize, (f64, f64))| Record {
+            wpm,
+            raw_wpm,
+            ..record("ab", "ab", &format!("2026-10-{}T09:00:00Z", 13 + i))
+        };
+        let speeds = [(60.0, 66.0), (80.0, 84.0), (70.0, 75.0)];
+        let mut records: Vec<Record> =
+            speeds.into_iter().enumerate().map(test).collect();
+        records.push(Record { completed: false, ..test((3, (9.0, 9.0))) });
+        let by = Some(Period::Month);
+        for plot in [Plot::Steps, Plot::Dots, Plot::Ribbon] {
+            for (colour, by) in [(false, None), (true, None), (false, by)] {
+                let view = View { plot, colour, by, ..summary() };
+                let out = render_all(&records, &view);
+                let row = |mark: &str| {
+                    let row = out.lines().find(|l| l.contains(mark));
+                    row.unwrap_or_else(|| panic!("no {mark}: {out}"))
+                };
+                assert!(row("raw 75").contains('┿'), "{out}");
+                let dashes = out.lines().filter(|l| l.contains(plot::DASH));
+                assert!(dashes.count() <= 1, "{out}");
+                row("avg 70");
+            }
+        }
+        let out = render_all(&records, &summary());
+        let line = out.lines().find(|l| l.contains("avg 70")).unwrap();
+        assert!(line.contains('┄') && !line.contains('┿'), "{out}");
+        let out = render_all(&records, &View { colour: true, ..summary() });
+        assert!(out.contains("\x1b[38;5;239m┄"), "{out}");
     }
 
     #[test]
@@ -1208,7 +1291,7 @@ mod tests {
             let out = render_all(&records, &View { plot, ..summary() });
             let labels: Vec<u64> = out
                 .lines()
-                .filter(|l| l.contains(['┤', '┼', '└']))
+                .filter(|l| l.contains(AXIS))
                 .map(|l| l.split_whitespace().next().unwrap().parse().unwrap())
                 .collect();
             let steps: Vec<u64> =
@@ -1218,7 +1301,9 @@ mod tests {
             let rows = plotted(&out);
             assert!(rows.iter().all(|r| r.chars().count() == 15), "{out}");
             assert!(rows.iter().all(|r| r.chars().all(|c| {
-                c == ' ' || ('\u{2800}'..='\u{28ff}').contains(&c)
+                c == ' '
+                    || c == plot::DASH
+                    || ('\u{2800}'..='\u{28ff}').contains(&c)
             })));
         }
         let dots =

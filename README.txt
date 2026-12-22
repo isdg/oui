@@ -257,6 +257,11 @@ every test. Its y-axis starts at the slowest value's ten, not at zero, so a
 trend of a few WPM stays visible. The same scale runs down its right side
 in CPM, characters a minute: five to the word of WPM.
 
+A dashed line crosses the plot at the mean WPM of its tests, avg, and a
+tick on the axis marks their mean raw WPM, so the gap between them is the
+speed lost to errors. With --by both are still means over tests, not over
+periods. An arrow follows a value off the scale.
+
 --plot steps|dots|ribbon picks how WPM is drawn. steps (the default) is a
 line of box-drawing characters, one level a row. dots draws it in braille,
 four levels a row and two values a column, its rows a whole number of WPM

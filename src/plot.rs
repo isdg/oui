@@ -29,16 +29,12 @@ pub fn line_chart_from(
         return Vec::new();
     }
     let hi = hi.max(lo + 1);
-    let range = hi - lo;
-    let span = height as u64 - 1;
     let ticks = ticks(lo, hi, height);
     let label_width = fmt(hi).chars().count().max(fmt(lo).chars().count());
 
     // Row (0 = top) each column's point lands on.
-    let rows: Vec<usize> = values
-        .iter()
-        .map(|&v| ((hi - v.clamp(lo, hi)) * span / range) as usize)
-        .collect();
+    let rows: Vec<usize> =
+        values.iter().map(|&v| line_row(v, lo, hi, height)).collect();
 
     let mut grid = vec![vec![' '; width]; height];
     grid[rows[0]][0] = '●';
@@ -63,6 +59,13 @@ pub fn line_chart_from(
 
     let text = grid.iter().map(|row| row.iter().collect()).collect();
     frame(&ticks, text, width, label_width, fmt)
+}
+
+/// The row, 0 at the top, [`line_chart_from`] draws `value` on.
+pub fn line_row(value: u64, lo: u64, hi: u64, height: usize) -> usize {
+    let hi = hi.max(lo + 1);
+    let span = (height as u64).saturating_sub(1);
+    ((hi - value.clamp(lo, hi)) * span / (hi - lo)) as usize
 }
 
 /// `rows` behind a y-axis labelled with `ticks`, top first, the last of
@@ -116,6 +119,76 @@ pub fn scale(min: f64, max: f64, rows: usize) -> (u64, u64) {
 pub fn dot(value: f64, lo: u64, step: u64, rows: usize) -> usize {
     let level = ((value - lo as f64) * 4.0 / step as f64).round();
     (level.max(1.0) as usize - 1).min(rows * 4 - 1)
+}
+
+/// The row, 0 at the top, that [`dot`] lands `value` on.
+pub fn dot_row(value: f64, lo: u64, step: u64, rows: usize) -> usize {
+    rows - 1 - dot(value, lo, step, rows) / 4
+}
+
+/// What a dashed average line is made of, in the blanks of its row.
+pub const DASH: char = '┄';
+
+/// `row` with [`DASH`] in its blanks.
+pub fn dashed(row: &str) -> String {
+    row.replace(' ', DASH.encode_utf8(&mut [0; 4]))
+}
+
+/// The averages marked on a chart: `avg` by a line across its row, `raw`
+/// by a tick on the axis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Averages {
+    pub avg: f64,
+    pub raw: f64,
+}
+
+/// [`Averages`] placed on the rows of a chart, 0 at the top.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Marks {
+    averages: Averages,
+    pub line: usize,
+    pub tick: usize,
+    /// The values the axis runs between.
+    lo: u64,
+    hi: u64,
+}
+
+impl Averages {
+    /// Puts the line on row `line`, where the chart draws `avg`, and the
+    /// tick on the nearest of `ticks`, the bottom rule's last, unless that
+    /// would set the higher average under the lower.
+    pub fn place(self, line: usize, ticks: &[u64]) -> Marks {
+        let (lo, hi) = (ticks[ticks.len() - 1], ticks[0]);
+        let off = |r: &usize| (ticks[*r] as f64 - self.raw).abs();
+        let near = (0..ticks.len() - 1)
+            .min_by(|a, b| off(a).total_cmp(&off(b)))
+            .unwrap_or(line);
+        let tick = match self.raw >= self.avg {
+            true => near.min(line),
+            false => near.max(line),
+        };
+        Marks { averages: self, line, tick, lo, hi }
+    }
+}
+
+impl Marks {
+    /// What `row` is marked with, "avg 70 · raw 76", an arrow after a
+    /// value off the axis; `None` for the other rows.
+    pub fn label(&self, row: usize) -> Option<String> {
+        let name = |name: &str, value: f64| {
+            let value = value.round();
+            let off = match value {
+                v if v > self.hi as f64 => " ↑",
+                v if v < self.lo as f64 => " ↓",
+                _ => "",
+            };
+            format!("{name} {value:.0}{off}")
+        };
+        let avg = (row == self.line).then(|| name("avg", self.averages.avg));
+        let raw = (row == self.tick).then(|| name("raw", self.averages.raw));
+        let names: Vec<String> = avg.into_iter().chain(raw).collect();
+        (!names.is_empty()).then(|| names.join(" · "))
+    }
 }
 
 /// Braille cells of 2×4 dots: a line traced over a band filled under it.
@@ -335,6 +408,30 @@ mod tests {
         assert_eq!(dot(56.0, 48, 4, 2), 7);
         assert_eq!(dot(99.0, 48, 4, 2), 7);
         assert_eq!(dot(10.0, 48, 4, 2), 0);
+    }
+
+    #[test]
+    fn rows_are_those_the_charts_draw_on() {
+        let on = |v| line_row(v, 50, 78, 8);
+        assert_eq!([on(78), on(70), on(50), on(9), on(99)], [0, 2, 7, 7, 0]);
+        let on = |v| dot_row(v, 45, 5, 8);
+        assert_eq!([on(85.0), on(70.4), on(71.0), on(0.0)], [0, 3, 2, 7]);
+    }
+
+    #[test]
+    fn averages_mark_their_rows() {
+        let ticks = [80, 75, 70, 65, 65];
+        let place = |avg, raw, line| Averages { avg, raw }.place(line, &ticks);
+        let labels = |m: Marks| [0, 1, 2, 3].map(|r| m.label(r));
+        let some = |s: &str| Some(s.to_string());
+        let apart = labels(place(70.4, 75.8, 2));
+        assert_eq!(apart, [None, some("raw 76"), some("avg 70"), None]);
+        let shared = labels(place(71.0, 72.0, 1));
+        assert_eq!(shared, [None, some("avg 71 · raw 72"), None, None]);
+        let off = labels(place(60.0, 91.0, 3));
+        assert_eq!(off, [some("raw 91 ↑"), None, None, some("avg 60 ↓")]);
+        assert_eq!(place(70.0, 68.0, 2).tick, 2);
+        assert_eq!(dashed("a  b"), "a┄┄b");
     }
 
     fn text(canvas: &Canvas, cut: bool) -> Vec<String> {

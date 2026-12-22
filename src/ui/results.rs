@@ -47,7 +47,7 @@ const BAR: u128 = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Keys {
     /// The test is a recorded one, opened from a list of them: `n` and
-    /// `p` turn to its neighbours, and nothing starts another.
+    /// `p` turn to its neighbours, and nothing starts a new one.
     pub past: bool,
     /// `c` continues the text.
     pub resume: bool,
@@ -77,6 +77,8 @@ pub struct Page<'a> {
     /// The test is kept out of the stats: said on a line of its own under
     /// the title, empty otherwise, so `i` moves nothing.
     pub incognito: bool,
+    /// It typed a text again: said on the same line.
+    pub retry: bool,
     pub notice: Option<&'a str>,
     pub offered: Keys,
 }
@@ -130,9 +132,10 @@ pub fn draw(frame: &mut Frame, page: &Page) {
     let title = page.title;
     let heading = Line::from(vec![" oui".bold(), format!(" · {title}").into()]);
     frame.render_widget(heading, header);
-    if page.incognito {
-        frame.render_widget(Line::from(" incognito"), flag);
-    }
+    let flags = [(page.retry, "retry"), (page.incognito, "incognito")];
+    let flags = flags.iter().filter(|(on, _)| *on).map(|(_, name)| *name);
+    let flags = flags.collect::<Vec<_>>().join(" · ");
+    frame.render_widget(Line::from(format!(" {flags}")), flag);
     draw_footer(frame, footer, page);
 }
 
@@ -148,12 +151,16 @@ fn draw_footer(frame: &mut Frame, footer: Rect, page: &Page) {
     let keys = match offered.past {
         true => {
             format!(
-                " n older · p newer · o text · {incognito}esc list · q quit"
+                " n older · p newer · r retry · o text · {incognito}esc list · q quit"
             )
         }
         false => format!(
-            " r new test · {go_on}p practice · o text · {read}{incognito}q quit"
+            " r retry · tab new test · {go_on}p practice · o text · {read}{incognito}q quit"
         ),
+    };
+    let keys = match keys.chars().count() > usize::from(footer.width) {
+        true => keys.replace("new test", "new").replace(" · ", "  "),
+        false => keys,
     };
     frame.render_widget(Line::from(keys).dim(), footer);
     if let Some(notice) = page.notice {
@@ -815,6 +822,7 @@ mod tests {
             theme: Theme::default(),
             title: "english",
             incognito: offered.incognito == Some(true),
+            retry: false,
             notice: None,
             offered,
         };
@@ -830,8 +838,17 @@ mod tests {
             incognito: Some(false),
             read: true,
         });
-        assert!(all.contains("r new test · c continue · p practice · o text"));
+        assert!(all.contains(" r retry · tab new test · c continue · p prac"));
         assert!(all.contains("o text · O read · i incognito ○ · q quit"));
+        let every = Keys {
+            past: false,
+            resume: true,
+            incognito: Some(false),
+            read: true,
+        };
+        let narrow = screen(80, 30, every).pop().unwrap();
+        assert!(narrow.contains(" r retry  tab new  c continue"), "{narrow}");
+        assert!(narrow.contains("q quit"), "it all fits: {narrow}");
         let flagged = Keys { incognito: Some(true), ..Keys::default() };
         let bare = Keys { incognito: Some(false), ..flagged };
         let (on, off) = (footer(flagged), footer(bare));

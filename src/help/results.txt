@@ -14,4 +14,5 @@ FLAGS
 KEYS
 
     in the list       type to filter, up/down move, enter opens, esc quits
-    on a test         n older, p newer, o text, i incognito, esc list
+    on a test         n older, p newer, r retry, o text, i incognito,
+                      esc list, q quit

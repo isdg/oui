@@ -340,9 +340,13 @@ random words, or the whole text for a file; `-t` switches to a timed test.
 - `oui results` picks a recorded test and draws it on the same results
   screen. It lists the tests stats leave out too, marked, as nothing else
   reaches them. A test is compared with those before it alone, so it reads
-  as it did when it ended. `r`, `c`, `p` and `O` need the source it was
-  drawn from, which a record does not hold, so `n` and `p` turn through the
-  list there.
+  as it did when it ended. A new test, `c`, practice and `O` need the
+  source it was drawn from, which a record does not hold, so `n` and `p`
+  turn through the list there.
+- `r` on any typing results types the same text again. The text is familiar,
+  so the record is flagged `retry` and left out of the stats, of what other
+  tests are compared with and of what `-c` goes on from; practice still
+  draws on it.
 - `--geometry` adds the key and bigram tallies summed per finger, row and
   hand move. Fingers follow touch typing on the ANSI board, keyed by
   physical position, so every layout shares them. The fingering the

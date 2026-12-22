@@ -1,6 +1,8 @@
 //! `oui results` on the terminal: picks a recorded test and shows it on
 //! the results screen as it was when it ended.
 
+use std::time::Instant;
+
 use chrono::{DateTime, FixedOffset};
 use clap::{Args, ValueEnum};
 use ratatui::crossterm::event::{
@@ -10,7 +12,7 @@ use ratatui::{DefaultTerminal, Frame};
 
 use anyhow::{Context, Result};
 
-use oui::history::{Record, Replay, Store, INCOGNITO, RETRY};
+use oui::history::{Flags, Meta, Record, Replay, Store, INCOGNITO, RETRY};
 use oui::keyboard::{Layout, Theme};
 use oui::pace::{self, Letter};
 use oui::practice::{self, Target};
@@ -18,6 +20,7 @@ use oui::session::Session;
 use oui::stats::Report;
 use oui::typos::Typos;
 use oui::ui;
+use oui::ui::glide::Glide;
 use oui::ui::results::{Keys, Page};
 use oui::versus::{self, Past, Versus};
 
@@ -54,9 +57,14 @@ pub fn run(args: &ResultsArgs, theme: Theme, store: Store) -> Result<()> {
 
 fn events(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
     loop {
-        terminal.draw(|frame| app.draw(frame))?;
+        terminal.draw(|frame| app.draw(frame, Instant::now()))?;
+        if let Some(retry) = &app.retry {
+            if !event::poll(crate::frame(&retry.glide, Instant::now()))? {
+                continue;
+            }
+        }
         let Event::Key(key) = event::read()? else { continue };
-        if key.kind == KeyEventKind::Press && !app.key(key) {
+        if key.kind == KeyEventKind::Press && !app.key(key, Instant::now()) {
             return Ok(());
         }
     }
@@ -80,7 +88,41 @@ struct App {
     rows: usize,
     /// The picked test, when open.
     opened: Option<Opened>,
+    /// Its text being typed again, over it.
+    retry: Option<Retry>,
     notice: Option<String>,
+}
+
+/// A recorded text typed again.
+struct Retry {
+    session: Session,
+    /// What the new record says it was: as the one it retries.
+    meta: Meta,
+    title: String,
+    glide: Glide,
+}
+
+impl Retry {
+    /// Of the words `record` holds, those the test got to: of one stopped
+    /// or timed the rest is not known, nor a limit.
+    fn new(record: &Record) -> Self {
+        let meta = Meta { drill: false, ..record.meta.clone() };
+        let title = format!("{} · retry of {}", meta.name(), when(record));
+        Retry {
+            session: Session::new(record.words.clone(), None),
+            meta,
+            title,
+            glide: Glide::default(),
+        }
+    }
+}
+
+/// When the test ended, to the minute.
+fn when(record: &Record) -> String {
+    match DateTime::parse_from_rfc3339(&record.at) {
+        Ok(at) => at.format("%Y-%m-%d %H:%M").to_string(),
+        Err(_) => record.at.clone(),
+    }
 }
 
 /// What the results screen shows of a recorded test.
@@ -107,11 +149,7 @@ impl Opened {
         let layout = Layout::from_str(&meta.layout, false)
             .unwrap_or_else(|_| Layout::detect(&record.words));
         let at = DateTime::parse_from_rfc3339(&record.at);
-        let when = match at {
-            Ok(at) => at.format("%Y-%m-%d %H:%M").to_string(),
-            Err(_) => record.at.clone(),
-        };
-        let mut title = format!("{} · {when}", meta.name());
+        let mut title = format!("{} · {}", meta.name(), when(record));
         if let Some(cite) = &meta.cite {
             title = format!("{title} · {cite}");
         }
@@ -144,6 +182,7 @@ impl App {
             first: 0,
             rows: 0,
             opened: None,
+            retry: None,
             notice: None,
         };
         app.list();
@@ -211,11 +250,66 @@ impl App {
         };
     }
 
+    fn retry(&mut self) {
+        let Some(&i) = self.kept.get(self.picked) else { return };
+        self.notice = None;
+        self.retry = Some(Retry::new(&self.records[i]));
+    }
+
+    /// Records the finished `retry` and opens it, at the top of the list:
+    /// a filter that would hide it goes.
+    fn finish(&mut self, retry: Retry, now: Instant) {
+        let Retry { session, meta, .. } = retry;
+        let mut flags = Flags::default();
+        flags.set(RETRY, true);
+        let record = crate::record(&session, now, &meta, flags);
+        let saved = self.store.append(&record);
+        let new = self.records.len();
+        self.past.push(Past::from(&record));
+        self.texts.push(searched(&record));
+        self.records.push(record);
+        self.list();
+        if self.kept.first() != Some(&new) {
+            self.filter.clear();
+            self.list();
+        }
+        self.picked = 0;
+        self.open();
+        if let Err(e) = saved {
+            self.notice = Some(format!("not saved: {e:#}"));
+        }
+    }
+
+    fn retry_key(&mut self, key: KeyEvent, now: Instant) {
+        let Some(retry) = &mut self.retry else { return };
+        let session = &mut retry.session;
+        match key.code {
+            KeyCode::Esc if !session.started() => {
+                self.retry = None;
+                return;
+            }
+            KeyCode::Esc => session.finish(now),
+            KeyCode::Tab => return self.retry(),
+            _ => {
+                if let Some(input) = crate::input(key) {
+                    session.apply(input, now);
+                }
+            }
+        }
+        if let Some(retry) = self.retry.take_if(|r| r.session.finished()) {
+            self.finish(retry, now);
+        }
+    }
+
     /// Handles a key press; returns false to quit.
-    fn key(&mut self, key: KeyEvent) -> bool {
+    fn key(&mut self, key: KeyEvent, now: Instant) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             return false;
+        }
+        if self.retry.is_some() {
+            self.retry_key(key, now);
+            return true;
         }
         match self.opened {
             Some(_) => self.opened_key(key.code),
@@ -230,6 +324,7 @@ impl App {
             KeyCode::Char('q') => return false,
             KeyCode::Char('n') => self.turn(1),
             KeyCode::Char('p') => self.turn(-1),
+            KeyCode::Char('r') => self.retry(),
             KeyCode::Char('i') => self.toggle_incognito(),
             KeyCode::Char('o') => {
                 *review = if review.is_some() { None } else { Some(0) };
@@ -292,7 +387,13 @@ impl App {
     }
 
     /// Draws the screen; a scrolled one keeps the scroll it could show.
-    fn draw(&mut self, frame: &mut Frame) {
+    fn draw(&mut self, frame: &mut Frame, now: Instant) {
+        if let Some(retry) = &mut self.retry {
+            let Retry { session, meta, title, glide } = retry;
+            let cite = meta.cite.as_deref();
+            ui::typing::draw(frame, session, glide, now, title, cite);
+            return;
+        }
         let notice = self.notice.as_deref();
         let Some(opened) = &mut self.opened else {
             let tests: Vec<&Record> =
@@ -334,6 +435,7 @@ impl App {
             theme: self.theme,
             title: &opened.title,
             incognito,
+            retry: record.retry(),
             notice,
             offered: Keys {
                 past: true,
@@ -429,11 +531,12 @@ mod tests {
     }
 
     fn press(app: &mut App, code: KeyCode) -> bool {
-        app.key(KeyEvent::new(code, KeyModifiers::NONE))
+        app.key(KeyEvent::new(code, KeyModifiers::NONE), Instant::now())
     }
 
     fn ctrl(app: &mut App, c: char) -> bool {
-        app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+        let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        app.key(key, Instant::now())
     }
 
     fn write(app: &mut App, text: &str) {
@@ -442,7 +545,7 @@ mod tests {
 
     fn screen(app: &mut App) -> String {
         let mut terminal = Terminal::new(TestBackend::new(100, 50)).unwrap();
-        terminal.draw(|f| app.draw(f)).unwrap();
+        terminal.draw(|f| app.draw(f, Instant::now())).unwrap();
         let buffer = terminal.backend().buffer();
         let row = |y| -> String {
             (0..100).map(|x| buffer[(x, y)].symbol()).collect()
@@ -486,7 +589,7 @@ mod tests {
             "b→x",
             "1 of 1 corrected",
             "2 d ago",
-            "n older · p newer",
+            "n older · p newer · r retry",
         ] {
             assert!(shown.contains(part), "{part}: {shown}");
         }
@@ -560,6 +663,58 @@ mod tests {
         fs::remove_file(app.store.history()).unwrap();
         press(&mut app, KeyCode::Char('i'));
         assert!(app.notice.is_some() && !app.records[0].incognito());
+    }
+
+    #[test]
+    fn r_retries_a_past_text_and_opens_the_retry() {
+        let tmp = TempDir::new("retry");
+        let mut app = app(&tmp);
+        write(&mut app, "emma 12-01");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('r'));
+        let shown = screen(&mut app);
+        let title = "english text · retry of 2026-12-01 10:00";
+        assert!(shown.contains(title), "{shown}");
+        assert!(shown.contains("Austen, Emma"), "{shown}");
+        assert!(press(&mut app, KeyCode::Esc));
+        assert!(app.retry.is_none() && app.opened.is_some(), "back to it");
+        assert_eq!(app.store.load().unwrap().records.len(), 3);
+
+        press(&mut app, KeyCode::Char('r'));
+        write(&mut app, "ax");
+        press(&mut app, KeyCode::Tab);
+        assert!(!app.retry.as_ref().unwrap().session.started(), "over again");
+        write(&mut app, "ab cd");
+        assert!(app.retry.is_none());
+        let records = app.store.load().unwrap().records;
+        assert_eq!(records.len(), 4);
+        assert!(records[3].retry() && records[3].completed);
+        assert_eq!(records[3].meta, records[0].meta);
+        assert_eq!((app.kept[app.picked], app.filter.as_str()), (3, ""));
+        let shown = screen(&mut app);
+        assert!(shown.lines().nth(1).unwrap().starts_with(" retry"), "{shown}");
+        press(&mut app, KeyCode::Char('n'));
+        assert_eq!(app.kept[app.picked], 2, "older ones follow it");
+    }
+
+    #[test]
+    fn a_retry_cut_short_or_unsaved_is_shown_all_the_same() {
+        let tmp = TempDir::new("cut");
+        let mut app = app(&tmp);
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('r'));
+        write(&mut app, "a");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.opened.is_some() && app.records[3].retry());
+        assert!(!app.records[3].completed);
+        fs::remove_dir_all(&tmp.0).unwrap();
+        fs::write(&tmp.0, "a file, not a dir").unwrap();
+        press(&mut app, KeyCode::Char('r'));
+        write(&mut app, "ab");
+        let _ = fs::remove_file(&tmp.0);
+        let notice = app.notice.clone().unwrap();
+        assert!(notice.starts_with("not saved"), "{notice}");
+        assert!(app.opened.is_some());
     }
 
     #[test]

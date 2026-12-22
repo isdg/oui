@@ -19,7 +19,7 @@ use oui::chain::Chain;
 use oui::config::Config;
 use oui::external;
 use oui::extras::{Decorator, Extra};
-use oui::history::{Meta, Record, Store, INCOGNITO};
+use oui::history::{Flags, Meta, Record, Store, INCOGNITO, RETRY};
 use oui::keyboard::{Layout, Theme};
 use oui::ngrams::Ngrams;
 use oui::pace;
@@ -338,7 +338,7 @@ impl Run {
 
 struct App {
     run: Run,
-    /// The run `p` set aside to practise; `r`, `c` and the reader go back
+    /// The run `p` set aside to practise; tab, `c` and the reader go back
     /// to it, and its place in the text is kept meanwhile.
     parked: Option<Run>,
     /// What the app was launched with, which `p` sets practice up from.
@@ -348,6 +348,8 @@ struct App {
     store: Option<Store>,
     /// Finished tests are recorded incognito.
     incognito: bool,
+    /// The test types the text of the one before it again.
+    retrying: bool,
     /// Shown on the results screen, e.g. when a record could not be saved.
     notice: Option<String>,
     /// The record of the test on the results screen, as the history holds
@@ -370,6 +372,7 @@ impl App {
             args,
             store,
             incognito,
+            retrying: false,
             notice: None,
             record: None,
             past: None,
@@ -389,7 +392,6 @@ impl App {
 
     /// Starts a test at word `start` of the source, wrapping past its end.
     fn begin(&mut self, start: usize) {
-        (self.record, self.notice) = (None, None);
         let feed = &mut self.run.feed;
         feed.drawn = 0;
         feed.decorator.reset();
@@ -402,6 +404,19 @@ impl App {
             }
             Limit::Time(limit) => Session::new(feed.take(BATCH), Some(limit)),
         };
+        self.type_out(session, false);
+    }
+
+    /// Types the text of the test on the results screen again.
+    fn retry(&mut self) {
+        let Screen::Results { session, .. } = &self.screen else { return };
+        let words = session.words().to_vec();
+        self.type_out(Session::new(words, session.limit()), true);
+    }
+
+    fn type_out(&mut self, session: Session, retrying: bool) {
+        (self.record, self.notice) = (None, None);
+        self.retrying = retrying;
         self.screen = Screen::Typing(session);
         self.glide = Glide::default();
     }
@@ -442,6 +457,9 @@ impl App {
 
     fn title(&self) -> String {
         let mut title = self.run.title.clone();
+        if self.retrying {
+            title.push_str(" · retry");
+        }
         if self.flagged() {
             title.push_str(" · incognito");
         }
@@ -464,7 +482,10 @@ impl App {
             let meta = Meta { cite, ..self.run.meta.clone() };
             let versus = compare(self.store.as_ref(), &mut self.past, &meta);
             let store = self.store.as_ref();
-            let saved = save(store, session, now, &meta, self.incognito);
+            let mut flags = Flags::default();
+            flags.set(INCOGNITO, self.incognito);
+            flags.set(RETRY, self.retrying);
+            let saved = save(store, session, now, &meta, flags);
             (self.record, self.notice) = match saved {
                 Ok(record) => (record, None),
                 Err(e) => (None, Some(format!("not saved: {e:#}"))),
@@ -517,7 +538,6 @@ impl App {
     /// Handles a key press; returns false to quit.
     fn key(&mut self, key: KeyEvent, now: Instant) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
         if ctrl && key.code == KeyCode::Char('c') {
             return false;
         }
@@ -533,13 +553,7 @@ impl App {
                         self.restart();
                         return true;
                     }
-                    KeyCode::Backspace if ctrl || alt => {
-                        Some(Input::DeleteWord)
-                    }
-                    KeyCode::Char('w') if ctrl => Some(Input::DeleteWord),
-                    KeyCode::Backspace => Some(Input::Backspace),
-                    KeyCode::Char(c) if !ctrl => Some(Input::Char(c)),
-                    _ => None,
+                    _ => input(key),
                 };
                 if let Some(input) = input {
                     session.apply(input, now);
@@ -586,7 +600,8 @@ impl App {
                             *row = row.saturating_sub(1);
                         }
                     }
-                    KeyCode::Char('r') => {
+                    KeyCode::Char('r') => self.retry(),
+                    KeyCode::Tab => {
                         self.resume_run();
                         self.restart();
                     }
@@ -602,12 +617,6 @@ impl App {
             }
         }
         true
-    }
-
-    /// Until the next frame: sooner while the slider glides.
-    fn frame(&self, now: Instant) -> Duration {
-        let next = self.glide.next();
-        next.map_or(FRAME, |at| at.saturating_duration_since(now).min(FRAME))
     }
 
     /// Draws the screen; a scrolled text keeps the scroll it could show.
@@ -662,6 +671,7 @@ impl App {
                     theme: self.args.theme.unwrap_or_default(),
                     title: &title,
                     incognito,
+                    retry: self.retrying,
                     notice: self.notice.as_deref(),
                     offered,
                 };
@@ -686,24 +696,52 @@ fn compare(
     versus::versus(past, meta, VERSUS)
 }
 
-/// Records a finished session, unless nothing was typed, flagged
-/// incognito if asked; the record made.
+/// Records a finished session with `flags`, unless nothing was typed; the
+/// record made.
 fn save(
     store: Option<&Store>,
     session: &Session,
     now: Instant,
     meta: &Meta,
-    incognito: bool,
+    flags: Flags,
 ) -> Result<Option<Record>> {
     let Some(store) = store else { return Ok(None) };
     if session.log().is_empty() {
         return Ok(None);
     }
+    let record = record(session, now, meta, flags);
+    store.append(&record).map(|()| Some(record))
+}
+
+/// The record of a session that ends now.
+fn record(
+    session: &Session,
+    now: Instant,
+    meta: &Meta,
+    flags: Flags,
+) -> Record {
     let at = chrono::Local::now()
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
-    let mut record = Record::new(session, now, at, meta.clone());
-    record.flags.set(INCOGNITO, incognito);
-    store.append(&record).map(|()| Some(record))
+    Record { flags, ..Record::new(session, now, at, meta.clone()) }
+}
+
+/// What a key types, if anything.
+fn input(key: KeyEvent) -> Option<Input> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Backspace if ctrl || alt => Some(Input::DeleteWord),
+        KeyCode::Char('w') if ctrl => Some(Input::DeleteWord),
+        KeyCode::Backspace => Some(Input::Backspace),
+        KeyCode::Char(c) if !ctrl => Some(Input::Char(c)),
+        _ => None,
+    }
+}
+
+/// Until the next frame: sooner while the slider glides.
+fn frame(glide: &Glide, now: Instant) -> Duration {
+    let next = glide.next();
+    next.map_or(FRAME, |at| at.saturating_duration_since(now).min(FRAME))
 }
 
 fn main() -> Result<()> {
@@ -1058,7 +1096,7 @@ fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
         let now = Instant::now();
         app.tick(now);
         terminal.draw(|frame| app.draw(frame, now))?;
-        if !event::poll(app.frame(Instant::now()))? {
+        if !event::poll(frame(&app.glide, Instant::now()))? {
             continue;
         }
         let Event::Key(key) = event::read()? else { continue };
@@ -1234,7 +1272,6 @@ fn limit(cli: &TestArgs, source: &Source) -> Limit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oui::history::RETRY;
 
     fn cli(args: &[&str]) -> TestArgs {
         Cli::try_parse_from([&["oui"][..], args].concat()).unwrap().test
@@ -1832,8 +1869,67 @@ mod tests {
             panic!("still typing");
         };
         assert_eq!(report.correct_words, 2);
-        press(&mut app, KeyCode::Char('r'));
+        press(&mut app, KeyCode::Tab);
         assert!(matches!(app.screen, Screen::Typing(_)));
+    }
+
+    #[test]
+    fn r_types_the_same_text_again_flagged_a_retry() {
+        let tmp = TempDir::new("retry");
+        let store = Store::at(&tmp.0);
+        let passage = |text: &str| words::Passage {
+            words: words::split(text),
+            cite: Some(format!("X, {text}")),
+        };
+        let texts = ["ab cd", "ef gh", "ij kl", "mn op"].map(passage);
+        let source = Source::passages(texts.to_vec());
+        let setup = test_setup(source, Limit::Passage);
+        let mut app = App::new(setup, Some(store.clone()));
+        let text = |app: &App| match &app.screen {
+            Screen::Typing(session) => session.words().join(" "),
+            Screen::Results { session, .. } => session.words().join(" "),
+        };
+        let first = text(&app);
+        let type_out = |app: &mut App| {
+            for c in text(app).chars() {
+                press(app, KeyCode::Char(c));
+            }
+            assert!(matches!(app.screen, Screen::Results { .. }));
+        };
+        type_out(&mut app);
+        for _ in 0..2 {
+            press(&mut app, KeyCode::Char('r'));
+            assert!(matches!(app.screen, Screen::Typing(_)));
+            assert_eq!(text(&app), first);
+            assert_eq!(app.title(), "t · retry");
+            type_out(&mut app);
+        }
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.title(), "t", "a new test is no retry");
+        type_out(&mut app);
+        let records = store.load().unwrap().records;
+        let retries: Vec<bool> = records.iter().map(Record::retry).collect();
+        assert_eq!(retries, [false, true, true, false]);
+        assert_eq!(records[1].meta, records[0].meta, "cited the same");
+        let Screen::Results { versus, .. } = &app.screen else { panic!() };
+        assert_eq!(versus.as_ref().unwrap().tests, 1, "the first alone");
+    }
+
+    #[test]
+    fn a_timed_test_is_retried_against_the_clock() {
+        let limit = Duration::from_secs(60);
+        let mut app = app("ab cd", Limit::Time(limit));
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Esc);
+        let Screen::Results { session, .. } = &app.screen else { panic!() };
+        let words = session.words().to_vec();
+        press(&mut app, KeyCode::Char('r'));
+        let Screen::Typing(session) = &app.screen else { panic!() };
+        assert_eq!(
+            (session.words(), session.limit()),
+            (&words[..], Some(limit))
+        );
+        assert!(!session.started());
     }
 
     #[test]
@@ -2142,10 +2238,10 @@ mod tests {
         let mut app = App::new(setup, Some(store.clone()));
         press(&mut app, KeyCode::Char('a'));
         press(&mut app, KeyCode::Char('b'));
-        press(&mut app, KeyCode::Char('r'));
+        press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Char('a'));
         press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Char('r'));
+        press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Tab);
         let records = store.load().unwrap().records;
         let completed: Vec<bool> =
@@ -2156,7 +2252,7 @@ mod tests {
     }
 
     #[test]
-    fn p_practises_as_practice_mode_does_until_r() {
+    fn p_practises_as_practice_mode_does_until_tab() {
         let tmp = TempDir::new("p");
         let store = slow_qu(&tmp);
         let mut app = app("ab cd", Limit::Words(1));
@@ -2198,8 +2294,8 @@ mod tests {
         assert!(words(&app).iter().all(|w| w.contains("qu")), "p again");
         type_out(&mut app, "x");
         press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Char('r'));
-        assert_eq!(app.title(), "t", "r is the test it was launched for");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.title(), "t", "tab is the test it was launched for");
         assert!(app.parked.is_none());
         assert_eq!(words(&app).len(), 1);
     }
@@ -2242,7 +2338,7 @@ mod tests {
         for keys in ["ab cd", "a"] {
             keys.chars().for_each(|c| _ = press(&mut app, KeyCode::Char(c)));
             press(&mut app, KeyCode::Esc);
-            press(&mut app, KeyCode::Char('r'));
+            press(&mut app, KeyCode::Tab);
         }
         let mut records = store.load().unwrap().records;
         assert_eq!(records.len(), 2);
@@ -2278,7 +2374,7 @@ mod tests {
             }
         };
         type_out(&mut app);
-        press(&mut app, KeyCode::Char('r'));
+        press(&mut app, KeyCode::Tab);
         type_out(&mut app);
         let both = recorded();
         assert_eq!(flagged(), vec![false, false]);
@@ -2292,7 +2388,7 @@ mod tests {
         assert_eq!(app.title(), "t");
 
         press(&mut app, KeyCode::Char('i'));
-        press(&mut app, KeyCode::Char('r'));
+        press(&mut app, KeyCode::Tab);
         assert_eq!(app.title(), "t", "a new test counts again");
         type_out(&mut app);
         assert_eq!(flagged(), vec![false, true, false]);

@@ -97,25 +97,24 @@ While typing:
     esc                      Show results; quit if nothing is typed yet.
     ctrl-c                   Quit.
 
-On the results screen o shows the text you typed -- hits green, misses
-red, the rest dimmed, with its citation; up/down scroll it and o goes
-back -- r starts a new test, p
-starts practice, i flags the test just typed incognito -- and i again
-counts it: the mark beside the key fills, ●, while it is flagged, and
-the line under the title says incognito -- and q quits. For a text or a file, c
-continues it:
-the next test starts where this one stopped, so a text can be read through
-passage by passage. A new text test starts on a random passage of a work
-picked at random, so a work that comes up again rarely opens the same way.
+On the results screen o shows the text you typed -- hits green, misses red,
+the rest dimmed, with its citation; up/down scroll it and o goes back -- r
+types the same text again, tab starts a new test, p starts practice, i flags
+the test just typed incognito -- and i again counts it: the mark beside the
+key fills, ●, while it is flagged, and the line under the title says incognito
+-- and q quits. For a text or a file, c continues it: the next test starts
+where this one stopped, so a text can be read through passage by passage. A
+new text test starts on a random passage of a work picked at random, so a work
+that comes up again rarely opens the same way.
 
 O opens that work to read: its passages in order, the ones behind your
 place dimmed, with up/down to scroll. The passage at the top is marked, and
 enter starts typing from it; O or esc goes back to the results.
 
-p practises as oui -p does, in the language and with the -w or -t you
-started with: see PRACTICE. Its tests are recorded as practice, and tab and
-p keep practising until r goes back to the test you came for; c and O still
-know your place in the text.
+p practises as oui -p does, in the language and with the -w or -t you started
+with: see PRACTICE. Its tests are recorded as practice. p, or tab while
+typing, practises on; tab on the results goes back to the test you came for. c
+and O still know your place in the text.
 
 -------------------------------------------------------------------------------
 PRACTICE
@@ -302,12 +301,14 @@ where it cites nothing), every word of it having to match:
     ctrl-w, ctrl-u           Delete a word of the filter, or all of it.
     esc                      Quit.
 
-On an open test n turns to the next one down the list, which is older, and
-p to the one above it; o shows its text, i flags it incognito, esc goes back
-to the list and q quits. It is compared with the ten tests before it, not
-with later ones. Backspaces are not recorded, so where keys fell is worked
-out from the rest: now and then a typo's word shows a wrong key more or
-less than you typed.
+On an open test n turns to the next one down the list, which is older, and p
+to the one above it; r types its text again, o shows it, i flags the test
+incognito, esc goes back to the list and q quits. A retry is a test of its
+own, opened as it ends at the top of the list; of a test stopped or timed only
+the words it got to are known, so those are what it types. It is compared with
+the ten tests before it, not with later ones. Backspaces are not recorded, so
+where keys fell is worked out from the rest: now and then a typo's word shows
+a wrong key more or less than you typed.
 
 Rhythm is the mean gap between keys, its standard deviation within each
 test, and that deviation as a share of the mean: the higher it is, the more

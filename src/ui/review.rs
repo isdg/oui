@@ -12,9 +12,11 @@ use super::MAX_WIDTH;
 use crate::session::Session;
 
 /// The keys under a test just typed.
-pub const LIVE: &str = " o results · ↑↓ scroll · r new test · q quit";
+pub const LIVE: &str =
+    " o results · ↑↓ scroll · r retry · tab new test · q quit";
 /// Those under a recorded one.
-pub const PAST: &str = " o results · ↑↓ scroll · n older · p newer · q quit";
+pub const PAST: &str =
+    " o results · ↑↓ scroll · n older · p newer · r retry · q quit";
 
 /// The screen, its text scrolled down `scroll` rows as far as it goes;
 /// returns the scroll shown.

@@ -287,6 +287,7 @@ src/
   ui/          typing and results screens (pure render functions)
   main.rs      CLI, terminal, event loop
   read_app.rs  `oui read`: which text, keys, event loop
+  results_app.rs `oui results`: list, filter, keys, event loop
 ```
 
 Rendering functions take plain data and draw into a ratatui `Frame`, so each
@@ -297,6 +298,7 @@ screen is tested against ratatui's `TestBackend`.
 ```
 oui [FILE] [-l LANG] [-w N | -t SECS] [-k qwerty|jcuken]
 oui read [FILE] [-l LANG] [-w N] [-p WPM] [-r] [-i]
+oui results [-l]
 ```
 
 `FILE` types a text in order instead of random words. `-w` defaults to 50
@@ -330,6 +332,12 @@ random words, or the whole text for a file; `-t` switches to a timed test.
   dashed without colour to tell the two apart. The mean raw WPM is a
   tick: raw is a reference for a plot of WPM, not a level the trend
   crosses.
+- `oui results` picks a recorded test and draws it on the same results
+  screen. It lists the tests stats leave out too, marked, as nothing else
+  reaches them. A test is compared with those before it alone, so it reads
+  as it did when it ended. `r`, `c`, `p` and `O` need the source it was
+  drawn from, which a record does not hold, so `n` and `p` turn through the
+  list there.
 - `--geometry` adds the key and bigram tallies summed per finger, row and
   hand move. Fingers follow touch typing on the ANSI board, keyed by
   physical position, so every layout shares them. The fingering the

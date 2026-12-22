@@ -38,8 +38,10 @@ use oui::words::{self, Mode, ModeParser, Source, Texts};
 
 mod hangup;
 mod read_app;
+mod results_app;
 
 use read_app::ReadArgs;
+use results_app::ResultsArgs;
 
 const DEFAULT_LANGUAGE: &str = "english";
 /// Words in a test when neither `--words` nor a file says otherwise.
@@ -68,8 +70,8 @@ Files:
                            layout   = auto         # or qwerty, jcuken
                            theme    = light        # or dark
 Under $OUI_HOME, default ~/.oui:
-  history.jsonl          every test, keystrokes included; read by `oui stat`
-                         and --practice
+  history.jsonl          every test, keystrokes included; read by `oui stat`,
+                         `oui results` and --practice
   reads.jsonl            every `oui read` test: the time on each page and
                          each sentence's answer
   texts/<language>/*.txt your own passages for --mode text, blank-line
@@ -137,6 +139,8 @@ enum Cmd {
         #[arg(short, long)]
         practice: bool,
     },
+    /// Pick a recorded test and see its results as when it ended.
+    Results(ResultsArgs),
     /// Time yourself reading a text silently, then tell sentences of it
     /// from ones it never held: the speed counts if you can.
     Read(ReadArgs),
@@ -628,13 +632,21 @@ impl App {
                     ui::reader::draw(frame, &reading, title, cite, *scroll);
             }
             Screen::Results { session, review: Some(row), .. } => {
-                *row = ui::review::draw(frame, session, &title, cite, *row);
+                *row = ui::review::draw(
+                    frame,
+                    session,
+                    &title,
+                    cite,
+                    *row,
+                    ui::review::LIVE,
+                );
             }
             Screen::Results {
                 report, spots, typos, versus, session, ..
             } => {
                 let letters = pace::letters(session);
                 let offered = Keys {
+                    past: false,
                     resume: text.feed.resume.is_some(),
                     incognito: self.record.as_ref().map(Record::incognito),
                     read: !text.feed.reading().passages.is_empty(),
@@ -715,12 +727,7 @@ fn main() -> Result<()> {
             geometry,
             practice,
         }) => {
-            let theme = match theme {
-                Some(theme) => theme,
-                None => config(&oui::config::path()?, &store)?
-                    .theme
-                    .unwrap_or_default(),
-            };
+            let theme = background(theme, &store)?;
             let view = View {
                 theme,
                 by,
@@ -735,6 +742,10 @@ fn main() -> Result<()> {
                 practice_summary(&store, last, source.as_deref())?;
             }
             Ok(())
+        }
+        Some(Cmd::Results(args)) => {
+            let theme = background(args.theme, &store)?;
+            results_app::run(&args, theme, store)
         }
         Some(Cmd::Read(args)) => {
             let config = config(&oui::config::path()?, &store)?;
@@ -777,6 +788,17 @@ fn main() -> Result<()> {
             }
             hangup::watch().context("watching the terminal")?;
             ratatui::run(|terminal| run(terminal, app))
+        }
+    }
+}
+
+/// The terminal's background: `theme` if given, else the config's.
+fn background(theme: Option<Theme>, store: &Store) -> Result<Theme> {
+    match theme {
+        Some(theme) => Ok(theme),
+        None => {
+            let config = config(&oui::config::path()?, store)?;
+            Ok(config.theme.unwrap_or_default())
         }
     }
 }
@@ -1004,21 +1026,21 @@ fn setup(cli: &TestArgs, store: &Store) -> Result<Setup> {
         Source::Text(_) => "file".to_string(),
         _ => cli.mode.unwrap_or(Mode::Words).to_string(),
     };
-    let mut what = match mode.as_str() {
-        "words" | "file" => name.clone(),
-        _ => format!("{name} {mode}"),
-    };
-    if !with.is_empty() {
-        what = format!("{what} with {}", with.join(", "));
-    }
     let prose = matches!(
         source,
         Source::Text(_) | Source::Passages { .. } | Source::Funny(_)
     );
-    let plain = prose && cli.plain == Some(true);
-    if plain {
-        what.push_str(" plain");
-    }
+    let layout = cli.layout.unwrap_or_else(|| Layout::detect(source.words()));
+    let meta = Meta {
+        source: name,
+        mode,
+        with,
+        plain: prose && cli.plain == Some(true),
+        drill: false,
+        layout: layout.name().to_string(),
+        cite: None,
+    };
+    let mut what = meta.name();
     if !focus.is_empty() {
         let show =
             |&(a, b): &(char, char)| format!("{}{}", ui::show(a), ui::show(b));
@@ -1029,16 +1051,6 @@ fn setup(cli: &TestArgs, store: &Store) -> Result<Setup> {
         Limit::Words(n) => format!("{what} · {n} words"),
         Limit::Time(d) => format!("{what} · {}s", d.as_secs()),
         Limit::Passage => format!("{what} · one passage"),
-    };
-    let layout = cli.layout.unwrap_or_else(|| Layout::detect(source.words()));
-    let meta = Meta {
-        source: name,
-        mode,
-        with,
-        plain,
-        drill: false,
-        layout: layout.name().to_string(),
-        cite: None,
     };
     let (incognito, args) = (cli.incognito, cli.clone());
     Ok(Setup { source, limit, layout, title, meta, extras, incognito, args })
@@ -1683,6 +1695,11 @@ mod tests {
         assert_eq!(ext, Some(Cmd::External { dirs }));
         assert_eq!(parse(&["ext", "a", "b"]).unwrap().cmd, ext);
         assert!(parse(&["external"]).is_err(), "a directory is required");
+        for args in [["results", "-l"], ["results", "--last"]] {
+            let cmd = parse(&args).unwrap().cmd;
+            assert!(matches!(cmd, Some(Cmd::Results(_))));
+        }
+        assert!(parse(&["results", "-w", "10"]).is_err());
     }
 
     #[test]

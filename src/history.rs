@@ -89,6 +89,23 @@ pub struct Meta {
     pub cite: Option<String>,
 }
 
+impl Meta {
+    /// What was typed, as in the screen title: "english text plain".
+    pub fn name(&self) -> String {
+        let mut name = match self.mode.as_str() {
+            "words" | "file" => self.source.clone(),
+            mode => format!("{} {mode}", self.source),
+        };
+        if !self.with.is_empty() {
+            name = format!("{name} with {}", self.with.join(", "));
+        }
+        if self.plain {
+            name.push_str(" plain");
+        }
+        name
+    }
+}
+
 /// A keystroke as `[ms, expected, typed, prev, chained]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stroke(pub u64, pub char, pub char, pub Option<char>, pub bool);
@@ -387,6 +404,16 @@ mod tests {
         assert_eq!(back.keys, live.keys);
         assert_eq!(back.bigrams, live.bigrams);
         assert_eq!(back.typos, live.typos);
+    }
+
+    #[test]
+    fn a_test_is_named_by_what_sets_it_apart() {
+        assert_eq!(meta().name(), "english");
+        let with = vec!["punctuation".into(), "numbers".into()];
+        let words = Meta { with, ..meta() };
+        assert_eq!(words.name(), "english with punctuation, numbers");
+        let text = Meta { mode: "text".into(), plain: true, ..meta() };
+        assert_eq!(text.name(), "english text plain");
     }
 
     #[test]

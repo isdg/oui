@@ -46,6 +46,9 @@ const BAR: u128 = 8;
 /// The keys a results screen offers when the test allows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Keys {
+    /// The test is a recorded one, opened from a list of them: `n` and
+    /// `p` turn to its neighbours, and nothing starts another.
+    pub past: bool,
     /// `c` continues the text.
     pub resume: bool,
     /// `i` flags the recorded test incognito, or (`true`, it is) counts it
@@ -142,9 +145,16 @@ fn draw_footer(frame: &mut Frame, footer: Rect, page: &Page) {
         None => "",
     };
     let read = if offered.read { "O read · " } else { "" };
-    let keys = format!(
-        " r new test · {go_on}p practice · o text · {read}{incognito}q quit"
-    );
+    let keys = match offered.past {
+        true => {
+            format!(
+                " n older · p newer · o text · {incognito}esc list · q quit"
+            )
+        }
+        false => format!(
+            " r new test · {go_on}p practice · o text · {read}{incognito}q quit"
+        ),
+    };
     frame.render_widget(Line::from(keys).dim(), footer);
     if let Some(notice) = page.notice {
         let notice = Line::from(format!("{notice} ")).red().right_aligned();
@@ -814,8 +824,12 @@ mod tests {
     #[test]
     fn footer_offers_what_the_test_allows() {
         let footer = |keys| screen(100, 30, keys).pop().unwrap();
-        let all =
-            footer(Keys { resume: true, incognito: Some(false), read: true });
+        let all = footer(Keys {
+            past: false,
+            resume: true,
+            incognito: Some(false),
+            read: true,
+        });
         assert!(all.contains("r new test · c continue · p practice · o text"));
         assert!(all.contains("o text · O read · i incognito ○ · q quit"));
         let flagged = Keys { incognito: Some(true), ..Keys::default() };

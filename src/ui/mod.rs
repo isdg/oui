@@ -2,6 +2,7 @@
 //! into a test buffer.
 
 pub mod glide;
+pub mod picker;
 pub mod read;
 pub mod reader;
 pub mod results;

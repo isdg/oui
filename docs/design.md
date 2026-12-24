@@ -92,8 +92,8 @@ Three bands, top to bottom, under a one-line header:
   counts whole steps from the line, so a pace near the average is drawn
   near it. A cell has one colour, so the line gives way to the pace where
   both fall in one. Raw WPM is a tick, its
-  number in place of its row's label. The line's name takes columns from
-  the text only while 40 remain.
+  number in place of its row's label. The title names both, once for all
+  bands and at no cost in columns to the text.
 - **Weak spots** rank the test's bigrams by practice's cost against the
   test's own baselines, so the screen needs no history; a bigram counts
   once missed or timed twice.

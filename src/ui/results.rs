@@ -25,11 +25,6 @@ use crate::versus::{Past, Versus};
 const PACE_ROWS: usize = 4;
 /// Rows of a band: the scale's, and the average's.
 const BAND_ROWS: usize = PACE_ROWS + 1;
-/// What the average's line is named.
-const AVERAGE: &str = " avg";
-/// The fewest letters a row of the pace plot holds beside the name of
-/// its average; a narrower one goes without it.
-const NAMED_COLS: usize = 40;
 /// Letters the pace is taken over.
 const WINDOW: usize = 6;
 /// Entries per ranking.
@@ -276,7 +271,8 @@ fn weak_spots(spots: &[Target]) -> Vec<String> {
 /// The pace over each letter as a braille line, the text under it in
 /// bands broken between words and a blank row apart, as many as `room`
 /// rows hold. In each band the test's average is a line that gives way to
-/// the pace, and the raw one a tick on the axis under its own number.
+/// the pace, and the raw one a tick on the axis under its own number; the
+/// title names both.
 fn pace_plot(
     letters: &[Letter],
     averages: Averages,
@@ -284,10 +280,11 @@ fn pace_plot(
     room: usize,
 ) -> Section {
     let title = format!("Pace — wpm over {WINDOW} letters");
-    let mut out = vec![Line::from(rule(&title, usize::from(width)))];
     if letters.len() < 2 {
-        out.push(Line::from(" (no data)"));
-        return out;
+        return lines(vec![
+            rule(&title, usize::from(width)),
+            " (no data)".to_string(),
+        ]);
     }
     let pace = pace::pace(letters, WINDOW);
     let (least, most) = clipped(&pace);
@@ -303,13 +300,11 @@ fn pace_plot(
         labels[raw_row] = raw;
     }
     let label = labels.iter().max().map_or(0, |l| l.to_string().len());
-    let mut cols = usize::from(width).saturating_sub(label + 2);
-    let named = AVERAGE.chars().count();
-    let name = if cols >= NAMED_COLS + named { AVERAGE } else { "" };
-    cols -= name.chars().count();
+    let cols = usize::from(width).saturating_sub(label + 2);
     let fit = ((room + 1) / (BAND_ROWS + 2)).max(1);
     let bands = bands(letters, cols);
     let level = plot::level(scale.level());
+    let mut out = vec![legend(&title, level, avg, raw, usize::from(width))];
     for (n, range) in bands.iter().take(fit).enumerate() {
         if n > 0 {
             out.push(Line::default());
@@ -328,7 +323,6 @@ fn pace_plot(
                 vec![Span::raw(format!("{:>label$} {axis}", labels[r]))];
             if r == scale.row() {
                 spans.extend(levelled(&row, &line, level));
-                spans.push(Span::raw(name).dim());
             } else {
                 spans.push(Span::raw(row));
             }
@@ -337,11 +331,37 @@ fn pace_plot(
         let mut text = vec![Span::raw(format!("{:>label$} └", ""))];
         text.extend(letters[range.clone()].iter().map(letter));
         if n + 1 == fit && bands.len() > fit {
+            // On a full row it takes the last letter's place.
+            text.truncate(cols);
             text.push(Span::raw("…").dim());
         }
         out.push(Line::from(text));
     }
     out
+}
+
+/// The rule of `title`, then the averages after what each is drawn with;
+/// `title` alone where they don't fit in `width`.
+fn legend(
+    title: &str,
+    level: char,
+    avg: u64,
+    raw: u64,
+    width: usize,
+) -> Line<'static> {
+    let stroke = level.to_string().repeat(2);
+    let named = format!("{title} · {stroke} avg {avg} · ┿ raw {raw}");
+    let head = rule(&named, width);
+    match head.split_once(&stroke) {
+        Some((before, after)) if head.chars().count() <= width => {
+            Line::from(vec![
+                Span::raw(before.to_string()),
+                Span::raw(stroke).dim(),
+                Span::raw(after.to_string()),
+            ])
+        }
+        _ => Line::from(rule(title, width)),
+    }
 }
 
 /// `row` with `cell` dim in its blanks, where no `line` runs.
@@ -618,23 +638,35 @@ mod tests {
         };
         let bands = count(&rows, "└");
         assert!(bands > 1);
-        for mark in [" avg", " 90 ┤", "300 ┿", "┿"] {
+        for mark in [" 90 ┤", "300 ┿"] {
             assert_eq!(count(&rows, mark), bands, "{mark}: {rows:#?}");
         }
-        assert_eq!(count(&rows, "raw"), 0, "named by the axis alone");
+        for name in ["avg", "raw"] {
+            assert_eq!(count(&rows, name), 1, "in the title: {rows:#?}");
+        }
         let fits = |rows: &[String], width| {
             rows.iter().all(|r| r.chars().count() <= width)
         };
         assert!(fits(&rows, 70), "{rows:#?}");
-        let avg = section.iter().find(|l| text(l).contains("avg")).unwrap();
+        let avg = section.iter().find(|l| text(l).contains(" 90 ┤")).unwrap();
         let dim = |s: &&Span| s.style.add_modifier.contains(Modifier::DIM);
         let level = avg.spans.iter().find(dim).unwrap();
         let mut dots = level.content.chars();
         let dot = dots.next().unwrap();
         assert!("⠉⠒⠤⣀".contains(dot) && dots.all(|c| c == dot), "{level:?}");
         assert!(avg.spans.iter().any(|s| !dim(&s) && s.content != " "));
+        let title = format!(
+            "── Pace — wpm over 6 letters · {dot}{dot} avg 90 · ┿ raw 300 ─"
+        );
+        assert!(rows[0].starts_with(&title), "{rows:#?}");
+        assert_eq!(rows[0].chars().count(), 70);
+        let stroke = section[0].spans.iter().find(dim).unwrap();
+        assert_eq!(stroke.content, dot.to_string().repeat(2));
         let (narrow, _) = plot(40);
-        assert_eq!(count(&narrow, "avg"), 0, "no room to name it");
+        assert_eq!(narrow[0], rule("Pace — wpm over 6 letters", 40));
+        let least = title.chars().count() - 1;
+        let named = |width| plot(width as u16).0[0].contains("avg 90");
+        assert!(named(least) && !named(least - 1), "whole or not at all");
         assert!(fits(&narrow, 40), "{narrow:#?}");
         assert!(count(&narrow, &dot.to_string().repeat(3)) > 0);
     }
@@ -649,7 +681,10 @@ mod tests {
             let section = pace_plot(&letters, Averages { avg, raw }, 70, 20);
             let rows = section[1..=BAND_ROWS].iter().map(text);
             let rows: Vec<String> = rows.collect();
-            let at = rows.iter().position(|r| r.ends_with(" avg")).unwrap();
+            let at = rows
+                .iter()
+                .position(|r| r.starts_with(&format!("{avg:>3} ")))
+                .unwrap();
             (rows, at)
         };
         let (rows, at) = row(100.0, 108.0);
@@ -677,7 +712,7 @@ mod tests {
         let dim = |s: &&Span| s.style.add_modifier.contains(Modifier::DIM);
         let dimmed: Vec<&str> =
             line.spans.iter().filter(dim).map(|s| &*s.content).collect();
-        assert_eq!(dimmed, [" avg"], "the pace hides the line");
+        assert!(dimmed.is_empty(), "the pace hides it: {dimmed:?}");
     }
 
     #[test]
@@ -685,7 +720,7 @@ mod tests {
         let letters = steady("the quick brown fox", 100);
         let section = pace_plot(&letters, AVERAGES, 60, 20);
         let rows: Vec<String> = section.iter().map(text).collect();
-        assert!(rows[0].starts_with("── Pace — wpm over 6 letters ──"));
+        assert!(rows[0].starts_with("── Pace — wpm over 6 letters · "));
         assert_eq!(rows[0].chars().count(), 60);
         assert_eq!(rows.len(), 1 + BAND_ROWS + 1, "one band");
         let labels: Vec<&str> = rows[1..=BAND_ROWS]
@@ -721,6 +756,11 @@ mod tests {
         let cut = rows(BAND_ROWS + 1);
         assert_eq!(cut.len(), 1 + BAND_ROWS + 1);
         assert!(cut.last().unwrap().ends_with("alpha beta …"), "{cut:?}");
+        let full = steady(&"ab ".repeat(30), 120);
+        let full = pace_plot(&full, AVERAGES, 20, 1);
+        let last = text(full.last().unwrap());
+        assert!(last.ends_with("ab…"), "{last:?}");
+        assert_eq!(last.chars().count(), 20, "{last:?}");
     }
 
     #[test]

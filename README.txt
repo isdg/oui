@@ -146,9 +146,9 @@ READING THE RESULTS
   - The grey line across the plot is the test's WPM, avg: the pace over it
     was faster, under it slower, and where the pace runs along it the line
     gives way. The axis counts from it in even steps, each number at the
-    middle of its row. A narrow terminal drops the name, not the line. The
-    heavier tick on the axis is the raw WPM, its number in place of that
-    row's label.
+    middle of its row. The heavier tick on the axis is the raw WPM, its
+    number in place of that row's label. The title names both, unless the
+    terminal is too narrow.
   - Weak spots are the pairs of keys that cost the test the most time:
     each clean gap over the test's usual one, plus three usual gaps a
     miss. A pair is listed once it was missed, or timed twice. ␣ marks a

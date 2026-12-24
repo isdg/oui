@@ -194,35 +194,41 @@ impl Marks {
     }
 }
 
-/// A braille y-axis counted from a level that takes a row of its own, so
-/// a line only enters that row to cross it.
+/// Dots of a row under the one its label stands for, and over it.
+const UNDER: usize = 2;
+const OVER: usize = 1;
+
+/// An even braille y-axis with a level on one of its labels: every label
+/// stands for dot [`UNDER`] of its row, whole steps apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Around {
     mid: u64,
     above: usize,
     below: usize,
     step: u64,
-    /// `step`, unless that would take the axis under zero.
-    step_below: u64,
 }
 
 impl Around {
     /// The finest whole step whose `rows` rows, shared out over and under
-    /// `mid`, hold `least..=most`.
+    /// that of `mid`, hold `least..=most` with no label under zero. What
+    /// is over `mid` always gets a row there.
     pub fn new(mid: u64, least: f64, most: f64, rows: usize) -> Self {
-        let step = |gap: f64, rows: usize| match rows {
-            0 => (gap <= 0.0).then_some(0),
-            n => Some((gap.max(0.0) / n as f64).ceil() as u64),
-        };
+        let level = mid as f64;
+        let (over, under) = ((most - level).max(0.0), (level - least).max(0.0));
+        // A value half a dot past the last still rounds onto it.
+        let step = |gap: f64, dots: usize| gap * 4.0 / (dots as f64 + 0.5);
         let share = |below: usize| {
-            let over = step(most - mid as f64, rows - below)?;
-            let under = step(mid as f64 - least, below)?;
-            Some((over.max(under).max(1), below))
+            let above = rows - below;
+            let step = step(over, above * 4 + OVER)
+                .max(step(under, below * 4 + UNDER))
+                .ceil()
+                .max(1.0) as u64;
+            let fits = below as u64 * step <= mid;
+            (fits && (above > 0 || over == 0.0)).then_some((step, below))
         };
         let (step, below) =
             (0..=rows).filter_map(share).min().unwrap_or((1, 0));
-        let step_below = step.min(mid / below.max(1) as u64).max(1);
-        Around { mid, above: rows - below, below, step, step_below }
+        Around { mid, above: rows - below, below, step }
     }
 
     /// The row of the level itself, 0 at the top.
@@ -230,38 +236,25 @@ impl Around {
         self.above
     }
 
-    /// The value each row is labelled with, top first: the level, and for
-    /// the others the edge farther from it.
+    /// The value each row is labelled with, top first.
     pub fn labels(&self) -> Vec<u64> {
-        let over = (1..=self.above as u64).rev();
-        let under = 1..=self.below as u64;
-        over.map(|n| self.mid + n * self.step)
-            .chain([self.mid])
-            .chain(under.map(|n| self.mid.saturating_sub(n * self.step_below)))
-            .collect()
+        let top = self.mid + self.above as u64 * self.step;
+        let rows = 0..=(self.above + self.below) as u64;
+        rows.map(|r| top.saturating_sub(r * self.step)).collect()
     }
 
-    /// The dot `value` lands on, counted up from 0 at the bottom: over the
-    /// level's row or under it, never on it.
+    /// The dot `value` lands on, counted up from 0 at the bottom.
     pub fn dot(&self, value: f64) -> usize {
-        let (over, under) = (self.above * 4, self.below * 4);
-        let off = value - self.mid as f64;
-        let dots = |step: u64, most: usize| {
-            let n = (off.abs() * 4.0 / step as f64).round() as usize;
-            n.clamp(1, most)
-        };
-        match off >= 0.0 {
-            true if over > 0 => under + 3 + dots(self.step, over),
-            false if under > 0 => under - dots(self.step_below, under),
-            true => under - 1,
-            false => under + 4,
-        }
+        let level = self.level() as f64;
+        let off = (value - self.mid as f64) * 4.0 / self.step as f64;
+        let top = (self.above + self.below) * 4 + UNDER + OVER;
+        (level + off.round()).clamp(0.0, top as f64) as usize
     }
-}
 
-/// `a` and `b`, braille both, in one cell.
-pub fn overlay(a: char, b: char) -> char {
-    char::from_u32(a as u32 | b as u32).unwrap_or(a)
+    /// The dot of the level itself.
+    pub fn level(&self) -> usize {
+        self.below * 4 + UNDER
+    }
 }
 
 /// Braille cells of 2×4 dots: a line traced over a band filled under it.
@@ -542,31 +535,47 @@ mod tests {
 
     #[test]
     fn around_counts_its_labels_from_the_level() {
-        let axis = Around::new(73, 48.0, 175.0, 4);
-        assert_eq!(axis.labels(), [175, 141, 107, 73, 39]);
-        assert_eq!(axis.row(), 3);
+        let axis = Around::new(90, 51.0, 144.0, 4);
+        assert_eq!(axis.labels(), [136, 113, 90, 67, 44]);
+        assert_eq!(axis.row(), 2);
         let low = Around::new(60, 80.0, 150.0, 4);
-        assert_eq!(low.labels(), [152, 129, 106, 83, 60]);
+        assert_eq!(low.row(), 4, "nothing under it");
         let high = Around::new(90, 50.0, 80.0, 4);
-        assert_eq!(high.labels(), [90, 80, 70, 60, 50]);
-        assert_eq!(high.row(), 0);
+        assert_eq!(high.row(), 0, "nothing over it");
+        let barely = Around::new(100, 0.0, 101.0, 4);
+        assert!(barely.row() > 0, "what is over it has a row");
         let flat = Around::new(60, 60.0, 60.0, 4);
         assert_eq!(flat.labels(), [64, 63, 62, 61, 60]);
-        let floor = Around::new(30, 10.0, 210.0, 4);
-        assert_eq!(floor.labels(), [210, 150, 90, 30, 0]);
         assert_eq!(Around::new(0, 0.0, 0.0, 4).labels()[4], 0);
     }
 
     #[test]
-    fn around_lands_no_dot_on_the_level() {
-        let axis = Around::new(73, 48.0, 175.0, 4);
-        let dots = [0.0, 39.0, 72.9, 73.0, 107.0, 175.0, 999.0];
-        assert_eq!(dots.map(|v| axis.dot(v)), [0, 0, 3, 8, 11, 19, 19]);
-        let low = Around::new(60, 80.0, 150.0, 4);
-        assert_eq!([low.dot(10.0), low.dot(60.0)], [4, 4]);
-        let high = Around::new(90, 50.0, 80.0, 4);
-        assert_eq!([high.dot(89.0), high.dot(200.0)], [15, 15]);
-        assert_eq!(overlay('⠒', '⡇'), '⡗');
+    fn around_is_even_from_end_to_end() {
+        let axes = [
+            (90, 51.0, 144.0),
+            (30, 10.0, 210.0),
+            (60, 80.0, 150.0),
+            (90, 50.0, 80.0),
+            (100, 0.0, 101.0),
+        ];
+        for (mid, least, most) in axes {
+            let axis = Around::new(mid, least, most, 4);
+            let labels = axis.labels();
+            let step = labels[0] - labels[1];
+            assert!(labels.windows(2).all(|w| w[0] - w[1] == step));
+            for (r, &label) in labels.iter().enumerate() {
+                let dot = (4 - r) * 4 + UNDER;
+                assert_eq!(axis.dot(label as f64), dot, "{axis:?}");
+            }
+            for value in [least, most] {
+                let off = (value - mid as f64) * 4.0 / step as f64;
+                let drawn = axis.dot(value) as f64 - axis.level() as f64;
+                assert!((drawn - off).abs() <= 0.5 + 1e-9, "{axis:?}");
+            }
+        }
+        let axis = Around::new(90, 51.0, 144.0, 4);
+        assert_eq!([89.0, 90.0, 91.0].map(|v| axis.dot(v)), [10; 3]);
+        assert_eq!([0.0, 999.0].map(|v| axis.dot(v)), [0, 19]);
     }
 
     #[test]

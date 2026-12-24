@@ -88,9 +88,10 @@ Three bands, top to bottom, under a one-line header:
   Nothing is behind a key: both heatmaps show at once. Under 90 columns
   the sections stack in reading order and the bottom is cut.
 - **Pace** carries the test's WPM as a dim line in every band, so slow
-  stretches stand out against the test's own speed. A cell has one
-  colour, so the line has a row of its own, which the pace enters only to
-  cross it, and the axis counts whole steps from it. Raw WPM is a tick, its
+  stretches stand out against the test's own speed. The axis is even and
+  counts whole steps from the line, so a pace near the average is drawn
+  near it. A cell has one colour, so the line gives way to the pace where
+  both fall in one. Raw WPM is a tick, its
   number in place of its row's label. The line's name takes columns from
   the text only while 40 remain.
 - **Weak spots** rank the test's bigrams by practice's cost against the

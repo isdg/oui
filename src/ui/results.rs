@@ -23,7 +23,7 @@ use crate::versus::{Past, Versus};
 
 /// Rows of the scale of each band of the pace plot.
 const PACE_ROWS: usize = 4;
-/// Rows of a band: the scale's, and the average's own.
+/// Rows of a band: the scale's, and the average's.
 const BAND_ROWS: usize = PACE_ROWS + 1;
 /// What the average's line is named.
 const AVERAGE: &str = " avg";
@@ -275,9 +275,8 @@ fn weak_spots(spots: &[Target]) -> Vec<String> {
 
 /// The pace over each letter as a braille line, the text under it in
 /// bands broken between words and a blank row apart, as many as `room`
-/// rows hold. In each band the test's average is a line in a
-/// row of its own, the pace over or under it, and the raw one a tick on
-/// the axis under its own number.
+/// rows hold. In each band the test's average is a line that gives way to
+/// the pace, and the raw one a tick on the axis under its own number.
 fn pace_plot(
     letters: &[Letter],
     averages: Averages,
@@ -310,8 +309,7 @@ fn pace_plot(
     cols -= name.chars().count();
     let fit = ((room + 1) / (BAND_ROWS + 2)).max(1);
     let bands = bands(letters, cols);
-    // Halfway up its row.
-    let level = plot::level(2);
+    let level = plot::level(scale.level());
     for (n, range) in bands.iter().take(fit).enumerate() {
         if n > 0 {
             out.push(Line::default());
@@ -346,14 +344,12 @@ fn pace_plot(
     out
 }
 
-/// `row` with `cell` dim in its blanks, and under what `line` crosses it.
+/// `row` with `cell` dim in its blanks, where no `line` runs.
 fn levelled(row: &str, line: &[bool], cell: char) -> Vec<Span<'static>> {
     let cells: Vec<(char, bool)> =
         row.chars().zip(line.iter().copied()).collect();
     let span = |run: &[(char, bool)]| match run[0].1 {
-        true => Span::raw(
-            run.iter().map(|c| plot::overlay(c.0, cell)).collect::<String>(),
-        ),
+        true => Span::raw(run.iter().map(|c| c.0).collect::<String>()),
         false => Span::raw(cell.to_string().repeat(run.len())).dim(),
     };
     cells.chunk_by(|a, b| a.1 == b.1).map(span).collect()
@@ -622,7 +618,7 @@ mod tests {
         };
         let bands = count(&rows, "└");
         assert!(bands > 1);
-        for mark in [" avg", " 90 ┤⠒", "300 ┿", "┿"] {
+        for mark in [" avg", " 90 ┤", "300 ┿", "┿"] {
             assert_eq!(count(&rows, mark), bands, "{mark}: {rows:#?}");
         }
         assert_eq!(count(&rows, "raw"), 0, "named by the axis alone");
@@ -644,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pace_enters_the_average_row_only_to_cross_it() {
+    fn the_average_gives_way_to_the_pace() {
         let mut letters = steady("one downside of migration mode", 80);
         for (i, l) in letters.iter_mut().enumerate() {
             l.at += MS * 100 * (i as u32).saturating_sub(15);
@@ -659,13 +655,29 @@ mod tests {
         let (rows, at) = row(100.0, 108.0);
         assert!(rows[at].starts_with("100 ┤⠒⠒⠒"), "{rows:#?}");
         assert!(rows[at - 1].starts_with("108 ┿"), "{rows:#?}");
-        let line = rows[at].trim_end_matches(" avg").split('┤').nth(1);
-        let crossed = line.unwrap().chars().filter(|&c| c != '⠒').count();
-        assert!((1..=2).contains(&crossed), "{rows:#?}");
         let (rows, at) = row(100.0, 100.0);
         assert!(rows[at].starts_with("100 ┿"), "{rows:#?}");
         let (rows, at) = row(20.0, 30.0);
         assert_eq!(at, BAND_ROWS - 1, "all of it faster: {rows:#?}");
+    }
+
+    #[test]
+    fn a_pace_at_the_average_runs_along_its_line() {
+        // 100 ms a letter is 120 wpm.
+        let letters = steady("the quick brown fox", 100);
+        let averages = Averages { avg: 120.0, raw: 140.0 };
+        let section = pace_plot(&letters, averages, 70, 20);
+        let rows = &section[1..=BAND_ROWS];
+        let traced = |l: &&Line| {
+            text(l).chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c))
+        };
+        let inked: Vec<&Line> = rows.iter().filter(traced).collect();
+        let [line] = inked[..] else { panic!("one row: {rows:#?}") };
+        assert!(text(line).starts_with("120 ┤⠒⠒⠒"), "{line:?}");
+        let dim = |s: &&Span| s.style.add_modifier.contains(Modifier::DIM);
+        let dimmed: Vec<&str> =
+            line.spans.iter().filter(dim).map(|s| &*s.content).collect();
+        assert_eq!(dimmed, [" avg"], "the pace hides the line");
     }
 
     #[test]

@@ -641,7 +641,7 @@ fn capitalise(word: &str) -> String {
 }
 
 /// The WPM trend, with the same scale in CPM down its right side and the
-/// `averages` of the tests behind it marked; with
+/// `averages` of the tests behind it marked and named in a key; with
 /// `modes`, the tests behind each value, every column is drawn in the
 /// colour of the mode most of its tests were in.
 fn wpm_plot(
@@ -682,34 +682,29 @@ fn wpm_plot(
             _ => '├',
         };
         let cpm = wpm * CHARS_PER_WORD as u64;
-        let mark = chart.marks.label(row).map(|m| format!("  {m}"));
-        let mark = mark.unwrap_or_default();
-        let mark = match modes {
-            Some(_) => plot::tint(&mark, 0, &vec![Some(Ink::Dim); mark.len()]),
-            None => mark,
-        };
-        let _ = writeln!(out, "     {line}{sep} {cpm}{mark}");
+        let _ = writeln!(out, "     {line}{sep} {cpm}");
     }
     let axis = plot::axis(chart.label + 2, chart.cols, chart.per_col);
     let _ = writeln!(out, "{}", format!("     {axis}").trim_end());
-    if modes.is_some() {
-        let mut seen: Vec<&str> = Vec::new();
-        for mode in chart.shown {
-            if !seen.contains(&mode) {
-                seen.push(mode);
-            }
+    let mut seen: Vec<&str> = Vec::new();
+    for mode in chart.shown {
+        if !seen.contains(&mode) {
+            seen.push(mode);
         }
-        let key = |m: &&str| {
-            plot::tint(
-                &format!("● {m}"),
-                0,
-                &[Some(Ink::Colour(mode_colour(m)))],
-            )
-        };
-        let keys: Vec<String> = seen.iter().map(key).collect();
-        let indent = " ".repeat(chart.label + 7);
-        let _ = writeln!(out, "\n{indent}{}", keys.join("   "));
     }
+    let key = |m: &&str| {
+        plot::tint(&format!("● {m}"), 0, &[Some(Ink::Colour(mode_colour(m)))])
+    };
+    let mut keys: Vec<String> = seen.iter().map(key).collect();
+    for (glyph, name) in [chart.stroke, '┿'].iter().zip(chart.marks.names()) {
+        let key = format!("{glyph} {name}");
+        keys.push(match modes {
+            Some(_) => plot::tint(&key, 0, &vec![Some(Ink::Dim); key.len()]),
+            None => key,
+        });
+    }
+    let indent = " ".repeat(chart.label + 7);
+    let _ = writeln!(out, "\n{indent}{}", keys.join("   "));
     out
 }
 
@@ -721,6 +716,8 @@ struct Chart<'a> {
     ticks: Vec<u64>,
     /// Where the averages go on `lines`.
     marks: plot::Marks,
+    /// What the average's line is drawn with.
+    stroke: char,
     /// Width of the labels left of the plot.
     label: usize,
     cols: usize,
@@ -761,6 +758,7 @@ fn steps<'a>(
     let ticks = plot::ticks(lo, max, PLOT_ROWS);
     let avg = averages.avg.round() as u64;
     let marks = averages.place(plot::line_row(avg, lo, max, PLOT_ROWS), &ticks);
+    let stroke = if modes.is_some() { '─' } else { plot::DASH };
     let draw = |line: &str, average: bool| {
         let (axis, cells) = line.split_at(label + 1 + '┤'.len_utf8());
         if modes.is_none() {
@@ -768,7 +766,7 @@ fn steps<'a>(
             return format!("{axis}{}", dashed.as_deref().unwrap_or(cells));
         }
         let ink = |(c, mode): (char, &&str)| match c {
-            ' ' if average => ('─', Some(Ink::Dim)),
+            ' ' if average => (stroke, Some(Ink::Dim)),
             _ => (c, Some(Ink::Colour(mode_colour(mode)))),
         };
         let (cells, inks): (String, Vec<_>) =
@@ -784,6 +782,7 @@ fn steps<'a>(
         lines: lines.collect(),
         ticks,
         marks,
+        stroke,
         label,
         cols: values.len(),
         per_col: wpms.len() as f64 / values.len() as f64,
@@ -845,7 +844,10 @@ fn braille<'a>(
     ticks.push(lo);
     let line = plot::dot_row(averages.avg, lo, step, PLOT_ROWS);
     let marks = averages.place(line, &ticks);
-    let level = plot::level(plot::dot(averages.avg, lo, step, PLOT_ROWS));
+    let stroke = match modes {
+        Some(_) => plot::level(plot::dot(averages.avg, lo, step, PLOT_ROWS)),
+        None => plot::DASH,
+    };
     let draw = |(i, (row, line)): (usize, (String, Vec<bool>))| {
         let average = i == marks.line;
         if modes.is_none() {
@@ -853,7 +855,7 @@ fn braille<'a>(
         }
         let ink = |((c, &hot), mode): ((char, &bool), &&str)| match c {
             _ if hot => (c, Some(Ink::Colour(mode_colour(mode)))),
-            ' ' if average => (level, Some(Ink::Dim)),
+            ' ' if average => (stroke, Some(Ink::Dim)),
             _ => (c, Some(Ink::Colour(BAND_COLOUR))),
         };
         let cells = row.chars().zip(&line).zip(&shown);
@@ -868,6 +870,7 @@ fn braille<'a>(
         lines: plot::frame(&ticks, rows.collect(), cols, label, &fmt),
         ticks,
         marks,
+        stroke,
         label,
         cols,
         per_col: 2.0 * n as f64 / points as f64,
@@ -1151,8 +1154,9 @@ mod tests {
         let mean = out.split("mean per day").nth(1).unwrap();
         assert!(mean.contains("\x1b[38;5;101m●"), "{out}");
         assert!(mean.contains("\x1b[38;5;66m─"), "{out}");
-        assert!(mean.contains("\x1b[38;5;101m●\x1b[0m text   "));
-        assert!(mean.ends_with("m words\n"), "only drawn modes listed");
+        let key = bare(mean.lines().last().unwrap());
+        let key = key.trim_start();
+        assert!(key.starts_with("● text   ● words   ─ avg "), "{out}");
     }
 
     #[test]
@@ -1246,8 +1250,7 @@ mod tests {
         assert!(out.contains(&line("CPM", cpm)), "{out}");
         for plot in [Plot::Steps, Plot::Dots, Plot::Ribbon] {
             let out = render_all(&records, &View { plot, ..summary() });
-            let rows: Vec<&str> =
-                out.lines().filter(|l| l.contains(AXIS)).collect();
+            let rows: Vec<&str> = framed(&out).collect();
             assert_eq!(rows.len(), PLOT_ROWS + 1, "{out}");
             for row in rows {
                 let number = |s: &str| -> u64 {
@@ -1263,8 +1266,13 @@ mod tests {
     /// What the left axis of a plot's rows is drawn with.
     const AXIS: [char; 4] = ['┤', '┼', '┿', '└'];
 
+    /// The rows of a plot, its bottom rule included, without the key.
+    fn framed(out: &str) -> impl Iterator<Item = &str> {
+        out.lines().filter(|l| l.contains(AXIS) && !bare(l).contains("┿ raw"))
+    }
+
     fn plotted(out: &str) -> Vec<&str> {
-        let rows = out.lines().filter(|l| l.contains(['┤', '┼', '┿']));
+        let rows = framed(out).filter(|l| !l.contains('└'));
         rows.map(|l| l.split(['┤', '┼', '┿', '├']).nth(1).unwrap()).collect()
     }
 
@@ -1293,19 +1301,25 @@ mod tests {
                 let view = View { plot, colour, by, ..summary() };
                 let out = render_all(&records, &view);
                 assert!(!colour || !out.contains(plot::DASH), "{out}");
-                let row = |mark: &str| {
-                    let row = out.lines().find(|l| bare(l).contains(mark));
-                    row.unwrap_or_else(|| panic!("no {mark}: {out}"))
-                };
-                assert!(row("raw 75").contains('┿'), "{out}");
-                let dashes = out.lines().filter(|l| l.contains(plot::DASH));
+                let keys = out.lines().map(bare);
+                let keys: Vec<String> =
+                    keys.filter(|l| l.contains("avg 70")).collect();
+                assert_eq!(keys.len(), 1, "{out}");
+                assert!(keys[0].contains(" avg 70   ┿ raw 75"), "{out}");
+                assert_eq!(keys[0].contains('●'), colour, "{out}");
+                let ticks = framed(&out).filter(|l| l.contains('┿'));
+                assert_eq!(ticks.count(), 1, "{out}");
+                let dashes = framed(&out).filter(|l| l.contains(plot::DASH));
                 assert!(dashes.count() <= 1, "{out}");
-                row("avg 70");
+                let ends_in_cpm =
+                    |l: &str| bare(l).ends_with(|c: char| c.is_ascii_digit());
+                assert!(framed(&out).all(ends_in_cpm), "{out}");
             }
         }
         let out = render_all(&records, &summary());
-        let line = out.lines().find(|l| l.contains("avg 70")).unwrap();
-        assert!(line.contains('┄') && !line.contains('┿'), "{out}");
+        let line = framed(&out).find(|l| l.contains('┄')).unwrap();
+        assert!(!line.contains('┿'), "{out}");
+        assert!(out.contains("┄ avg 70   ┿ raw 75"), "{out}");
         let out = render_all(&records, &View { colour: true, ..summary() });
         assert!(out.contains("\x1b[2m─"), "{out}");
         assert!(out.contains("\x1b[2mavg\x1b[0m"), "{out}");
@@ -1330,9 +1344,7 @@ mod tests {
             .collect();
         for plot in [Plot::Dots, Plot::Ribbon] {
             let out = render_all(&records, &View { plot, ..summary() });
-            let labels: Vec<u64> = out
-                .lines()
-                .filter(|l| l.contains(AXIS))
+            let labels: Vec<u64> = framed(&out)
                 .map(|l| l.split_whitespace().next().unwrap().parse().unwrap())
                 .collect();
             let steps: Vec<u64> =

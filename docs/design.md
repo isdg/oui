@@ -337,7 +337,8 @@ random words, or the whole text for a file; `-t` switches to a timed test.
   own strokes in the blanks of its row, so it never covers the trend,
   dashed without colour to tell the two apart. The mean raw WPM is a
   tick: raw is a reference for a plot of WPM, not a level the trend
-  crosses.
+  crosses. Both numbers go in the key: beside their rows they made the
+  widest line, next to a label rounded to another value.
 - `oui results` picks a recorded test and draws it on the same results
   screen. It lists the tests stats leave out too, marked, as nothing else
   reaches them. A test is compared with those before it alone, so it reads

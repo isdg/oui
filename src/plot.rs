@@ -183,14 +183,11 @@ fn named(name: &str, value: f64, lo: u64, hi: u64) -> String {
 }
 
 impl Marks {
-    /// What `row` is marked with, "avg 70 · raw 76", an arrow after a
-    /// value off the axis; `None` for the other rows.
-    pub fn label(&self, row: usize) -> Option<String> {
-        let name = |name, value| named(name, value, self.lo, self.hi);
-        let avg = (row == self.line).then(|| name("avg", self.averages.avg));
-        let raw = (row == self.tick).then(|| name("raw", self.averages.raw));
-        let names: Vec<String> = avg.into_iter().chain(raw).collect();
-        (!names.is_empty()).then(|| names.join(" · "))
+    /// "avg 70" and "raw 76", an arrow after a value off the axis.
+    pub fn names(&self) -> [String; 2] {
+        let Averages { avg, raw } = self.averages;
+        [("avg", avg), ("raw", raw)]
+            .map(|(name, value)| named(name, value, self.lo, self.hi))
     }
 }
 
@@ -506,14 +503,14 @@ mod tests {
     fn averages_mark_their_rows() {
         let ticks = [80, 75, 70, 65, 65];
         let place = |avg, raw, line| Averages { avg, raw }.place(line, &ticks);
-        let labels = |m: Marks| [0, 1, 2, 3].map(|r| m.label(r));
-        let some = |s: &str| Some(s.to_string());
-        let apart = labels(place(70.4, 75.8, 2));
-        assert_eq!(apart, [None, some("raw 76"), some("avg 70"), None]);
-        let shared = labels(place(71.0, 72.0, 1));
-        assert_eq!(shared, [None, some("avg 71 · raw 72"), None, None]);
-        let off = labels(place(60.0, 91.0, 3));
-        assert_eq!(off, [some("raw 91 ↑"), None, None, some("avg 60 ↓")]);
+        let rows = |m: Marks| (m.line, m.tick);
+        let apart = place(70.4, 75.8, 2);
+        assert_eq!(rows(apart), (2, 1));
+        assert_eq!(apart.names(), ["avg 70", "raw 76"]);
+        assert_eq!(rows(place(71.0, 72.0, 1)), (1, 1));
+        let off = place(60.0, 91.0, 3);
+        assert_eq!(rows(off), (3, 0));
+        assert_eq!(off.names(), ["avg 60 ↓", "raw 91 ↑"]);
         assert_eq!(place(70.0, 68.0, 2).tick, 2);
         assert_eq!(dashed("a  b"), "a┄┄b");
     }

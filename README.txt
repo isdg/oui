@@ -273,8 +273,8 @@ in CPM, characters a minute: five to the word of WPM.
 A grey line crosses the plot at the mean WPM of its tests, avg, drawn as
 the plot is but dimmed, or dashed where there is no colour. A tick on the
 axis marks their mean raw WPM, so the gap between them is the speed lost to
-errors. With --by both are still means over tests, not over periods. An
-arrow follows a value off the scale.
+errors. The key under the plot gives both numbers, an arrow after one off
+the scale. With --by both are still means over tests, not over periods.
 
 --plot steps|dots|ribbon picks how WPM is drawn. steps (the default) is a
 line of box-drawing characters, one level a row. dots draws it in braille,

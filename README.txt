@@ -99,13 +99,13 @@ While typing:
 
 On the results screen o shows the text you typed -- hits green, misses red,
 the rest dimmed, with its citation; up/down scroll it and o goes back -- r
-types the same text again, tab starts a new test, p starts practice, i flags
-the test just typed incognito -- and i again counts it: the mark beside the
-key fills, ●, while it is flagged, and the line under the title says incognito
--- and q quits. For a text or a file, c continues it: the next test starts
-where this one stopped, so a text can be read through passage by passage. A
-new text test starts on a random passage of a work picked at random, so a work
-that comes up again rarely opens the same way.
+types the same text again, n or tab starts a new test, p starts practice, i
+flags the test just typed incognito -- and i again counts it: the mark beside
+the key fills, ●, while it is flagged, and the line under the title says
+incognito -- and q quits. For a text or a file, c continues it: the next test
+starts where this one stopped, so a text can be read through passage by
+passage. A new text test starts on a random passage of a work picked at
+random, so a work that comes up again rarely opens the same way.
 
 O opens that work to read: its passages in order, the ones behind your
 place dimmed, with up/down to scroll. The passage at the top is marked, and
@@ -113,8 +113,8 @@ enter starts typing from it; O or esc goes back to the results.
 
 p practises as oui -p does, in the language and with the -w or -t you started
 with: see PRACTICE. Its tests are recorded as practice. p, or tab while
-typing, practises on; tab on the results goes back to the test you came for. c
-and O still know your place in the text.
+typing, practises on; n or tab on the results goes back to the test you came
+for. c and O still know your place in the text.
 
 -------------------------------------------------------------------------------
 PRACTICE

@@ -155,11 +155,14 @@ fn draw_footer(frame: &mut Frame, footer: Rect, page: &Page) {
             )
         }
         false => format!(
-            " r retry · tab new test · {go_on}p practice · o text · {read}{incognito}q quit"
+            " r retry · n/tab new test · {go_on}p practice · o text · {read}{incognito}q quit"
         ),
     };
     let keys = match keys.chars().count() > usize::from(footer.width) {
-        true => keys.replace("new test", "new").replace(" · ", "  "),
+        true => keys
+            .replace("new test", "new")
+            .replace("incognito", "incog")
+            .replace(" · ", "  "),
         false => keys,
     };
     frame.render_widget(Line::from(keys).dim(), footer);
@@ -838,7 +841,7 @@ mod tests {
             incognito: Some(false),
             read: true,
         });
-        assert!(all.contains(" r retry · tab new test · c continue · p prac"));
+        assert!(all.contains(" r retry · n/tab new test · c continue · p "));
         assert!(all.contains("o text · O read · i incognito ○ · q quit"));
         let every = Keys {
             past: false,
@@ -847,8 +850,8 @@ mod tests {
             read: true,
         };
         let narrow = screen(80, 30, every).pop().unwrap();
-        assert!(narrow.contains(" r retry  tab new  c continue"), "{narrow}");
-        assert!(narrow.contains("q quit"), "it all fits: {narrow}");
+        assert!(narrow.contains(" r retry  n/tab new  c continue"), "{narrow}");
+        assert!(narrow.contains("i incog ○  q quit"), "it all fits: {narrow}");
         let flagged = Keys { incognito: Some(true), ..Keys::default() };
         let bare = Keys { incognito: Some(false), ..flagged };
         let (on, off) = (footer(flagged), footer(bare));

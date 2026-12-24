@@ -338,7 +338,7 @@ impl Run {
 
 struct App {
     run: Run,
-    /// The run `p` set aside to practise; tab, `c` and the reader go back
+    /// The run `p` set aside to practise; `n`, `c` and the reader go back
     /// to it, and its place in the text is kept meanwhile.
     parked: Option<Run>,
     /// What the app was launched with, which `p` sets practice up from.
@@ -601,7 +601,7 @@ impl App {
                         }
                     }
                     KeyCode::Char('r') => self.retry(),
-                    KeyCode::Tab => {
+                    KeyCode::Tab | KeyCode::Char('n') => {
                         self.resume_run();
                         self.restart();
                     }
@@ -1871,6 +1871,15 @@ mod tests {
         assert_eq!(report.correct_words, 2);
         press(&mut app, KeyCode::Tab);
         assert!(matches!(app.screen, Screen::Typing(_)));
+        for c in "ab cd".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(matches!(app.screen, Screen::Results { .. }));
+        press(&mut app, KeyCode::Char('n'));
+        assert!(matches!(app.screen, Screen::Typing(_)), "n is tab here");
+        press(&mut app, KeyCode::Char('n'));
+        let Screen::Typing(session) = &app.screen else { unreachable!() };
+        assert!(session.started(), "but a letter while typing");
     }
 
     #[test]

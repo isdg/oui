@@ -104,8 +104,8 @@ Three bands, top to bottom, under a one-line header:
   staggered rows), *mirror* (`M`, same finger and row, other hand) or
   *other* (`O`). A slip is corrected when its place holds the right
   character in the end.
-- `r` starts a new test, `p` practice of your costliest bigrams, `q`
-  quits.
+- `n` or tab starts a new test, `r` the same text again, `p` practice of
+  your costliest bigrams, `q` quits.
 - The plot is a port of `plc`'s `line_chart`: one column per sample, `●`
   start, `─ │ ╭ ╮ ╰ ╯` joins, a right-aligned label on every row, `┼ ┤ └`
   axis, six rows tall from its lowest sample. Samples are resampled to

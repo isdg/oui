@@ -20,7 +20,7 @@ pub struct Past {
 impl From<&Record> for Past {
     fn from(r: &Record) -> Self {
         Past {
-            meta: r.meta.clone(),
+            meta: r.typed_as(),
             at: DateTime::parse_from_rfc3339(&r.at).ok(),
             wpm: r.wpm,
             accuracy: r.accuracy,
@@ -32,11 +32,14 @@ impl From<&Record> for Past {
 }
 
 impl Past {
-    /// Typed the same way: source, mode, extras, plainness and layout.
+    /// Typed the same way: source, mode, extras, plainness, accents and
+    /// layout.
     fn like(&self, meta: &Meta) -> bool {
-        let m = &self.meta;
-        (&m.source, &m.mode, &m.with, m.plain, &m.layout)
-            == (&meta.source, &meta.mode, &meta.with, meta.plain, &meta.layout)
+        fn how(m: &Meta) -> impl PartialEq + '_ {
+            let spelled = (m.plain, m.accents);
+            (&m.source, &m.mode, &m.with, spelled, &m.layout)
+        }
+        how(&self.meta) == how(meta)
     }
 }
 
@@ -133,6 +136,19 @@ mod tests {
         assert_eq!((v.tests, v.best.wpm, v.previous.wpm), (1, 50.0, 50.0));
         assert_eq!(versus(&all, &meta("russian"), 10), None);
         assert_eq!(versus(&[], &meta("english"), 10), None);
+    }
+
+    #[test]
+    fn accents_are_compared_with_accents() {
+        let french = |accents| Meta { accents, ..meta("french") };
+        let mut kept = past("french", 40.0, T);
+        kept.meta.accents = true;
+        let all = [kept, past("french", 60.0, T)];
+        let best = |accents| {
+            versus(&all, &french(accents), 10).map(|v| (v.tests, v.best.wpm))
+        };
+        assert_eq!(best(true), Some((1, 40.0)));
+        assert_eq!(best(false), Some((1, 60.0)));
     }
 
     #[test]

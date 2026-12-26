@@ -38,13 +38,17 @@ WHAT TO TYPE
                                     n2 for bigrams
     -p, --practice    Short for -m practice.
     -c, --continue    Go on from where the last test of FILE, else of text
-                      mode, stopped: in its mode, language and --plain,
-                      unless given.
+                      mode, stopped: in its mode, language, --plain
+                      and --accents, unless given.
     -W, --with        Mix extras into random words, comma-separated:
                       punctuation, numbers, capitals, symbols, or p,n,c,s.
     -P, --plain       Type prose plain: lowercase, bare of punctuation and
                       numbers. For -m text, -m funny and FILE; --plain=false
                       overrides ~/.ouirc.
+    -a, --accents     Keep the accents of words and texts, which are typed
+                      without by default: é as e, œ as oe. Russian ё and й
+                      are letters and stay. --accents=false overrides
+                      ~/.ouirc.
 
 -------------------------------------------------------------------------------
 HOW LONG
@@ -80,6 +84,7 @@ override it.
                                 # ngrams:2
     with     = punctuation, numbers
     plain    = true             # as --plain
+    accents  = true             # as --accents
     words    = 50               # or time = 60
     layout   = auto             # or qwerty, jcuken
     theme    = light            # or dark

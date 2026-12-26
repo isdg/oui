@@ -157,7 +157,7 @@ impl Opened {
             letters: pace::letters(&session),
             spots: practice::spots(session.log(), &report),
             typos: Typos::new(&session, layout),
-            versus: versus::versus(before, meta, VERSUS),
+            versus: versus::versus(before, &record.typed_as(), VERSUS),
             at: at.unwrap_or_else(|_| chrono::Local::now().fixed_offset()),
             layout,
             title,

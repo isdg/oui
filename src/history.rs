@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::accents;
 use crate::reads::{self, ReadRecord};
 use crate::session::{Keystroke, Recorded, Session};
 use crate::stats::Report;
@@ -82,6 +83,10 @@ pub struct Meta {
     /// Prose typed `--plain`: lowercase, bare of punctuation and numbers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plain: bool,
+    /// Typed with the accents the source holds, as `--accents` asks. The
+    /// records from before the flag kept them unsaid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub accents: bool,
     /// A drill on weak bigrams, as `p` ran before it started practice;
     /// read from the records of then, never written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -104,6 +109,9 @@ impl Meta {
         }
         if self.plain {
             name.push_str(" plain");
+        }
+        if self.accents {
+            name.push_str(" accents");
         }
         name
     }
@@ -151,6 +159,14 @@ impl Record {
             keys: session.log().iter().map(Stroke::from).collect(),
             flags: Flags::default(),
         }
+    }
+
+    /// The meta, its accents told from the words too: a record from before
+    /// `--accents` does not say it kept them.
+    pub fn typed_as(&self) -> Meta {
+        let accents =
+            self.meta.accents || self.words.iter().any(|w| accents::any(w));
+        Meta { accents, ..self.meta.clone() }
     }
 
     pub fn incognito(&self) -> bool {
@@ -393,6 +409,7 @@ mod tests {
             mode: "words".into(),
             with: vec![],
             plain: false,
+            accents: false,
             drill: false,
             layout: "qwerty".into(),
             cite: None,
@@ -421,6 +438,23 @@ mod tests {
         assert_eq!(words.name(), "english with punctuation, numbers");
         let text = Meta { mode: "text".into(), plain: true, ..meta() };
         assert_eq!(text.name(), "english text plain");
+        let accents = Meta { accents: true, ..text };
+        assert_eq!(accents.name(), "english text plain accents");
+    }
+
+    #[test]
+    fn accents_are_told_from_the_words_of_an_older_record() {
+        let typed_as = |word: &str, accents| {
+            let s = Session::new(vec![word.into()], None);
+            let meta = Meta { accents, ..meta() };
+            let record = Record::new(&s, Instant::now(), String::new(), meta);
+            let json = serde_json::to_string(&record).unwrap();
+            assert_eq!(json.contains("accents"), accents);
+            let record: Record = serde_json::from_str(&json).unwrap();
+            record.typed_as().accents
+        };
+        assert!(typed_as("été", false) && typed_as("ete", true));
+        assert!(!typed_as("ete", false) && !typed_as("ёлка", false));
     }
 
     #[test]

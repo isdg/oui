@@ -26,6 +26,7 @@ USE
     > oui -m text -l french     # a passage of real French prose
     > oui -m text:classics      # a passage of the bundled classics only
     > oui -m t:c -P             # the same, lowercase and unpunctuated
+    > oui -l french -a          # French words with their accents
     > oui -c                    # on from where the last text test stopped
     > oui -m text:external      # a passage of external texts (see below)
     > oui -m funny              # words that follow each other as in prose
@@ -66,6 +67,10 @@ Flags:
                       numbers. For -m text, whichever texts, -m funny and
                       a FILE; --plain=false overrides the config. -W
                       extras go into funny mode only when it is plain.
+    -a, --accents     Keep the accents of words and texts, in any mode and a
+                      FILE. They are typed without by default: é as e, œ as
+                      oe. Russian ё and й are letters with keys of their
+                      own and stay. --accents=false overrides the config.
     -w, --words       Words in the test: 50, the whole file, or one
                       passage.
     -t, --time        Make it a timed test of this many seconds.
@@ -75,8 +80,8 @@ Flags:
                       them out, practice and -c still use them.
     -c, --continue    Go on from where the last recorded test of FILE, else
                       of text mode, stopped, in that test's mode, language
-                      and --plain; -m, -l and -P pick which test to go on
-                      from instead.
+                      and --plain, with its accents if it kept them; -m, -l
+                      and -P pick which test to go on from instead.
 
 Text mode bundles openings of public-domain classics (Austen, Dickens,
 Proust, Hugo, Толстой, Пушкин, Гоголь…). Curly quotes, «», em dashes and
@@ -344,6 +349,7 @@ as plcrc; flags override it. Unknown keys are errors.
     mode     = words          # or text, text:classics, funny
     with     = punctuation, numbers
     plain    = true           # as --plain; a FILE ignores it
+    accents  = true           # as --accents, for a FILE too
     words    = 50             # or time = 60
     layout   = auto           # or qwerty, jcuken
     theme    = light          # or dark: your terminal's background
@@ -415,6 +421,7 @@ FILES
     src/fingering.rs    the fingers your timing implies
     src/config.rs       ~/.ouirc
     src/words.rs        word lists, passages, texts
+    src/accents.rs      accents off letters
     src/external.rs     oui external: passages from a markdown archive
     src/practice.rs     the costliest bigrams and the words for -p
     src/typos.rs        a test's typos, their causes and words

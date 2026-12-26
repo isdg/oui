@@ -1,6 +1,7 @@
 //! Word sources: the bundled lists, passages of real prose, and texts typed
 //! in order.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
@@ -14,6 +15,7 @@ use clap::error::{ContextKind, ContextValue};
 use clap::{Arg, Command, ValueEnum};
 use fastrand::Rng;
 
+use crate::accents;
 use crate::chain::Chain;
 use crate::ngrams::Ngrams;
 
@@ -274,6 +276,30 @@ pub fn plain(passages: Vec<Passage>) -> Vec<Passage> {
     passages.into_iter().filter_map(strip).collect()
 }
 
+/// `passages` without their accents, each word in its place.
+pub fn unaccented(passages: Vec<Passage>) -> Vec<Passage> {
+    let strip = |p: Passage| Passage { words: stripped(p.words), ..p };
+    passages.into_iter().map(strip).collect()
+}
+
+/// The words of `list` without their accents, those that then read the
+/// same, as `ou` and `où` do, once.
+pub fn unaccented_list(list: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut words = stripped(list);
+    words.retain(|w| seen.insert(w.clone()));
+    words
+}
+
+/// `words` without their accents, one for one.
+pub fn stripped(words: Vec<String>) -> Vec<String> {
+    let strip = |w: String| match w.is_ascii() {
+        true => w,
+        false => accents::strip(&w).into_owned(),
+    };
+    words.into_iter().map(strip).collect()
+}
+
 /// A passage of prose, and where it is from when its text says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passage {
@@ -472,6 +498,7 @@ impl Source {
 
     /// The first word of an ordered source that a test of `words` could
     /// have started on, its passage cited `cite`; wraps as `take` does.
+    /// Accents may differ, as either may be typed without.
     pub fn locate(
         &self,
         cite: Option<&str>,
@@ -486,7 +513,8 @@ impl Source {
         }
         let word = |at: usize, i: usize| &text[(at + i) % text.len()];
         let starts = |&at: &usize| {
-            let typed = (0..words.len()).all(|i| *word(at, i) == words[i]);
+            let typed =
+                (0..words.len()).all(|i| accents::same(word(at, i), &words[i]));
             typed && self.cite(at) == cite
         };
         (0..text.len()).find(starts)
@@ -639,6 +667,39 @@ mod tests {
         assert_eq!(bare("I'm").as_deref(), Some("I'm"));
         assert_eq!(bare("Ёлка!").as_deref(), Some("ёлка"));
         assert_eq!((bare("—"), bare("1815,")), (None, None));
+    }
+
+    #[test]
+    fn unaccented_passages_keep_their_words_in_place() {
+        let text = "[[Zoé, Été]]\nOù est l'œuvre?\n\nÀ côté.";
+        assert_eq!(
+            unaccented(passages(text)),
+            [
+                cited(&["Ou", "est", "l'oeuvre?"], "Zoé, Été"),
+                cited(&["A", "cote."], "Zoé, Été"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unaccented_list_holds_each_word_once() {
+        let list = owned(&["ou", "la", "où", "là", "été"]);
+        assert_eq!(unaccented_list(list), ["ou", "la", "ete"]);
+    }
+
+    #[test]
+    fn bundled_words_without_accents_need_no_fallback_key() {
+        let latin = |c: &char| c.is_alphabetic() && !c.is_ascii();
+        let cyrillic = |c: &char| Layout::Jcuken.locate(*c).is_some();
+        for (name, text) in LANGUAGES.iter().chain(&CLASSICS) {
+            let words = stripped(split(text));
+            let accented: BTreeSet<char> = words
+                .iter()
+                .flat_map(|w| w.chars())
+                .filter(|c| latin(c) && !cyrillic(c))
+                .collect();
+            assert!(accented.is_empty(), "{name}: {accented:?}");
+        }
     }
 
     #[test]
@@ -854,6 +915,8 @@ mod tests {
         assert_eq!(find(Some("X"), &["b", "a"]), Some(1), "mid-passage");
         assert_eq!(find(Some("X"), &["b", "b"]), None, "nor such words");
         assert_eq!(find(Some("X"), &[]), None);
+        let accented = Source::Text(owned(&["ou", "où", "là"]));
+        assert_eq!(accented.locate(None, &owned(&["ou", "la"])), Some(1));
         let text = Source::Text(owned(&["a", "b", "a", "c"]));
         assert_eq!(text.locate(None, &owned(&["a", "c"])), Some(2));
         assert_eq!(text.locate(Some("X"), &owned(&["a"])), None);

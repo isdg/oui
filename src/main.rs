@@ -15,6 +15,7 @@ use ratatui::crossterm::event::{
 };
 use ratatui::{DefaultTerminal, Frame};
 
+use oui::accents;
 use oui::chain::Chain;
 use oui::config::Config;
 use oui::external;
@@ -192,6 +193,16 @@ struct TestArgs {
         default_missing_value = "true"
     )]
     plain: Option<bool>,
+    /// Keep the accents of the words, which are typed without by default:
+    /// `é` as `e`, `œ` as `oe`; --accents=false overrides ~/.ouirc.
+    #[arg(
+        short,
+        long,
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true"
+    )]
+    accents: Option<bool>,
     /// Number of words in the test (default 50, or the whole file).
     #[arg(short, long, conflicts_with = "time")]
     words: Option<NonZeroUsize>,
@@ -212,7 +223,7 @@ struct TestArgs {
     #[arg(short, long, alias = "inkognito")]
     incognito: bool,
     /// Go on from where the last test of FILE, else of text mode, stopped:
-    /// in its mode, language and --plain, unless given.
+    /// in its mode, language, --plain and --accents, unless given.
     #[arg(short = 'c', long = "continue", conflicts_with = "practice")]
     resume: bool,
 }
@@ -773,7 +784,9 @@ fn main() -> Result<()> {
             };
             stat(&store, last, source.as_deref(), layout, view)?;
             if practice {
-                practice_summary(&store, last, source.as_deref())?;
+                let accents = config(&oui::config::path()?, &store)?.accents;
+                let accents = accents == Some(true);
+                practice_summary(&store, last, source.as_deref(), accents)?;
             }
             Ok(())
         }
@@ -941,7 +954,8 @@ fn select(
 }
 
 /// The flags given, with the config filling in the rest. A FILE takes no
-/// language, mode, extras or plain from the config, nor text mode extras.
+/// language, mode, extras or plain from the config, nor text mode extras;
+/// accents it does, as they are up to the keyboard, not the text.
 fn merge(cli: &TestArgs, config: &Config) -> TestArgs {
     fn pick<T>(
         flag: Option<T>,
@@ -973,6 +987,7 @@ fn merge(cli: &TestArgs, config: &Config) -> TestArgs {
         practice: cli.practice,
         with,
         plain,
+        accents: cli.accents.or(config.accents),
         words,
         time,
         layout: cli.layout.or(config.layout),
@@ -1007,11 +1022,12 @@ fn last_text(cli: &TestArgs, records: Vec<Record>) -> Result<Record> {
     last.ok_or_else(|| anyhow!("no test of {what} to continue"))
 }
 
-/// `cli` going on from `last`: in its mode, language and plainness,
-/// unless given.
+/// `cli` going on from `last`: in its mode, language and plainness, with
+/// its accents if it kept them, unless given.
 fn going_on(cli: &TestArgs, last: &Record) -> TestArgs {
     let mut args = cli.clone();
     args.plain = Some(cli.plain.unwrap_or(last.meta.plain));
+    args.accents = cli.accents.or(last.meta.accents.then_some(true));
     if cli.file.is_none() {
         let mode = <Mode as ValueEnum>::from_str(&last.meta.mode, false);
         args.mode = cli.mode.or(mode.ok());
@@ -1066,11 +1082,14 @@ fn setup(cli: &TestArgs, store: &Store) -> Result<Setup> {
         Source::Text(_) | Source::Passages { .. } | Source::Funny(_)
     );
     let layout = cli.layout.unwrap_or_else(|| Layout::detect(source.words()));
+    let accents = cli.accents == Some(true)
+        && source.words().iter().any(|w| accents::any(w));
     let meta = Meta {
         source: name,
         mode,
         with,
         plain: prose && cli.plain == Some(true),
+        accents,
         drill: false,
         layout: layout.name().to_string(),
         cite: None,
@@ -1111,14 +1130,22 @@ type Words = (Source, String, Vec<(char, char)>);
 
 fn source(cli: &TestArgs, store: &Store) -> Result<Words> {
     let plain = cli.plain == Some(true);
+    let accents = cli.accents == Some(true);
+    let accented = |passages| match accents {
+        true => passages,
+        false => words::unaccented(passages),
+    };
     let prose = |passages| match plain {
-        true => words::plain(passages),
-        false => passages,
+        true => words::plain(accented(passages)),
+        false => accented(passages),
     };
     if let Some(path) = &cli.file {
         let text = fs::read_to_string(path)
             .with_context(|| format!("reading {}", path.display()))?;
         let mut words = words::split(&text);
+        if !accents {
+            words = words::stripped(words);
+        }
         if plain {
             words = words.iter().filter_map(|w| words::bare(w)).collect();
         }
@@ -1134,7 +1161,8 @@ fn source(cli: &TestArgs, store: &Store) -> Result<Words> {
     if cli.mode == Some(Mode::Practice) {
         let records = select(store.load()?.records, None, Some(&language));
         let records = practised(records);
-        let (targets, words) = practice_pool(&language, &records, store)?;
+        let (targets, words) =
+            practice_pool(&language, &records, store, accents)?;
         let focus = targets.iter().take(FOCUS).map(|t| t.bigram).collect();
         return Ok((Source::Random(words), language, focus));
     }
@@ -1163,9 +1191,10 @@ fn source(cli: &TestArgs, store: &Store) -> Result<Words> {
         let texts = store.dir().join("texts");
         let mut passages = words::load_passages(&language, &texts)?;
         passages.extend(words::external(&language, &external)?);
-        if mode.passages() || mode == Mode::Funny {
-            passages = prose(passages);
-        }
+        passages = match mode {
+            Mode::Ngrams(_) => accented(passages),
+            _ => prose(passages),
+        };
         if passages.is_empty() {
             let dir = texts.join(&language);
             bail!(
@@ -1186,9 +1215,12 @@ fn source(cli: &TestArgs, store: &Store) -> Result<Words> {
         };
         return Ok((source, language, Vec::new()));
     }
-    let Some(words) = words::language(&language) else {
+    let Some(mut words) = words::language(&language) else {
         return Err(unknown(&language));
     };
+    if !accents {
+        words = words::unaccented_list(words);
+    }
     Ok((Source::Random(words), language, Vec::new()))
 }
 
@@ -1198,14 +1230,18 @@ fn unknown(language: &str) -> anyhow::Error {
 }
 
 /// The bigrams costing `records` of `language` the most, and the
-/// [`PRACTICE`] words richest in them.
+/// [`PRACTICE`] words richest in them, without accents unless `accents`.
 fn practice_pool(
     language: &str,
     records: &[Record],
     store: &Store,
+    accents: bool,
 ) -> Result<(Vec<Target>, Vec<String>)> {
     let texts = store.dir().join("texts");
-    let vocabulary = practice::vocabulary(language, &texts)?;
+    let mut vocabulary = practice::vocabulary(language, &texts)?;
+    if !accents {
+        vocabulary = words::unaccented_list(vocabulary);
+    }
     if vocabulary.is_empty() {
         return Err(unknown(language));
     }
@@ -1232,11 +1268,13 @@ fn of_ngrams(meta: &Meta) -> bool {
     matches!(Mode::from_str(&meta.mode, false), Ok(Mode::Ngrams(_)))
 }
 
-/// What practice targets in each language of the selected tests.
+/// What practice targets in each language of the selected tests, in words
+/// without accents unless `accents`.
 fn practice_summary(
     store: &Store,
     last: Option<NonZeroUsize>,
     source: Option<&str>,
+    accents: bool,
 ) -> Result<()> {
     let records = practised(select(store.load()?.records, last, source));
     let mut languages: Vec<&str> =
@@ -1249,7 +1287,7 @@ fn practice_summary(
             continue;
         }
         let tests = select(records.clone(), None, Some(language));
-        let (targets, words) = practice_pool(language, &tests, store)?;
+        let (targets, words) = practice_pool(language, &tests, store, accents)?;
         print!("{}", summary::practice(language, &targets, &words));
     }
     Ok(())
@@ -1538,6 +1576,62 @@ mod tests {
     }
 
     #[test]
+    fn accents_are_typed_only_when_kept() {
+        let tmp = TempDir::new("accents");
+        let store = Store::at(&tmp.0);
+        let held = |args: &[&str]| {
+            let setup = setup(&cli(args), &store).unwrap();
+            let any = setup.source.words().iter().any(|w| accents::any(w));
+            assert_eq!(any, setup.meta.accents, "{args:?}");
+            (any, setup.title)
+        };
+        for mode in ["words", "text", "t:c", "funny", "n2"] {
+            let french = ["-l", "french", "-m", mode];
+            let (any, title) = held(&french);
+            assert!(!any && !title.contains("accents"), "{title}");
+            let (any, title) = held(&[&french[..], &["-a"]].concat());
+            assert!(any && title.contains(" accents · "), "{title}");
+        }
+        fs::create_dir_all(tmp.0.join("external")).unwrap();
+        let ext = "[[Kurt Gödel]]\nÀ côté.\n";
+        fs::write(tmp.0.join("external/french.txt"), ext).unwrap();
+        let ext = ["-l", "french", "-m", "t:e"];
+        assert!(!held(&ext).0 && held(&[&ext[..], &["-a"]].concat()).0);
+        let ext = setup(&cli(&[&ext[..], &["-P"]].concat()), &store).unwrap();
+        assert_eq!(ext.source.words(), ["a", "cote"]);
+        assert_eq!(ext.source.cite(0), Some("Kurt Gödel"), "cited as is");
+
+        let file = tmp.0.join("notes.txt");
+        fs::write(&file, "Où, là ? Ёлка").unwrap();
+        let file = file.to_str().unwrap();
+        let notes = setup(&cli(&[file]), &store).unwrap();
+        assert_eq!(notes.source.words(), ["Ou,", "la", "?", "Ёлка"]);
+        let notes = setup(&cli(&[file, "-a"]), &store).unwrap();
+        assert_eq!(notes.source.words(), ["Où,", "là", "?", "Ёлка"]);
+        assert_eq!(notes.title, "notes.txt accents · 4 words");
+    }
+
+    #[test]
+    fn accents_kept_in_a_text_without_any_go_unsaid() {
+        for language in ["english", "russian"] {
+            let args = cli(&["-l", language, "-a"]);
+            let setup = setup(&args, &no_home()).unwrap();
+            assert!(!setup.meta.accents);
+            assert_eq!(setup.title, format!("{language} · 50 words"));
+        }
+    }
+
+    #[test]
+    fn accents_come_from_the_config_unless_a_flag_says() {
+        let config = oui::config::parse("accents = true").unwrap();
+        assert_eq!(merge(&cli(&[]), &config).accents, Some(true));
+        assert_eq!(merge(&cli(&["notes.txt"]), &config).accents, Some(true));
+        let off = merge(&cli(&["--accents=false"]), &config);
+        assert_eq!(off.accents, Some(false), "flags win");
+        assert_eq!(merge(&cli(&[]), &Config::default()).accents, None);
+    }
+
+    #[test]
     fn classics_mode_types_only_the_bundled_passages() {
         let tmp = TempDir::new("classics");
         let store = Store::at(&tmp.0);
@@ -1665,6 +1759,7 @@ mod tests {
             "external/",
             "with     =",
             "plain    =",
+            "accents  =",
         ] {
             assert!(help.contains(needle), "help lacks {needle:?}\n{help}");
         }
@@ -2096,6 +2191,12 @@ mod tests {
         let args = going_on(&cli(&["-c", "-m", "t", "--plain=false"]), &last);
         assert_eq!(args.mode, Some(Mode::Text(Texts::All)));
         assert_eq!(args.plain, Some(false));
+        assert_eq!(args.accents, None, "left to the config");
+        let kept = Meta { accents: true, ..last.meta.clone() };
+        let kept = Record { meta: kept, ..last.clone() };
+        assert_eq!(going_on(&cli(&["-c"]), &kept).accents, Some(true));
+        let args = going_on(&cli(&["-c", "--accents=false"]), &kept);
+        assert_eq!(args.accents, Some(false));
         let args = going_on(&cli(&["-c", "notes.txt"]), &last);
         assert_eq!((args.mode, args.language), (None, None));
     }
@@ -2123,6 +2224,24 @@ mod tests {
                  stopped"
                 .into())
         );
+    }
+
+    #[test]
+    fn continue_finds_its_place_with_accents_or_without() {
+        let args = |accents| {
+            let args = cli(&["-m", "t:c", "-l", "french"]);
+            TestArgs { accents: Some(accents), ..args }
+        };
+        let source = |kept| setup(&args(kept), &no_home()).unwrap().source;
+        let (kept, bare) = (source(true), source(false));
+        let at = kept.work(0)[3].start;
+        for (was, now) in [(&kept, &bare), (&bare, &kept)] {
+            let words = &was.words()[at..at + 9];
+            let text = meta("french", "text:classics", kept.cite(at));
+            let keys = format!("{} ", words[..8].join(" "));
+            let last = typed(&words.join(" "), &keys, text);
+            assert_eq!(stopped(now, &last).unwrap(), at + 8);
+        }
     }
 
     #[test]

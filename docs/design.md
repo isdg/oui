@@ -179,6 +179,24 @@ passage lengths and `-w` count what is typed; a passage left empty is
 dropped. Modes that are bare already ignore it, and history records `plain`
 only where it applied.
 
+### Accents
+
+Words are typed without accents unless `--accents` keeps them: on QWERTY
+each takes a dead key or a chord, so what a test of French timed was the
+input method. They come off at load, before `--plain` strips, by canonical
+decomposition (`é` → `e`) and a short table for the Latin letters Unicode
+does not decompose (`œ` → `oe`). Cyrillic letters are left whole, since
+`й` and `ё` decompose too but have keys of their own; stress marks go. A
+list keeps one of the words that then read the same, `ou` and `où`, or it
+would draw them twice as often.
+
+No word is added or dropped, so a place in a text is the same with accents
+or without: `-c` finds it across the two, comparing words but for their
+accents. Unlike `plain`, the config's `accents` goes for a `FILE` as well:
+it says what the keyboard types, not how the text should read. History
+records `accents` only where kept and held. Records from before the flag
+kept them unsaid, so tests are compared by the words of those.
+
 ### Ngrams mode
 
 `--mode ngrams:N` counts the N-letter runs inside the words of the same
@@ -271,6 +289,7 @@ that count.
 src/
   lib.rs       module list
   words.rs     bundled lists, text sources, sampling
+  accents.rs   accents off letters
   practice.rs  costliest bigrams and the words richest in them, for -p
   chain.rs     word chains over prose for --mode funny
   ngrams.rs    letter n-grams of prose as words for --mode ngrams

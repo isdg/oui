@@ -27,6 +27,7 @@ WHAT TO TYPE
     -W, --with        Mix in punctuation, numbers, capitals, symbols, or
                       p,n,c,s.
     -P, --plain       Prose in lowercase, no punctuation or numbers.
+    -a, --accents     Keep accents, typed without by default: é as e.
 
 HOW LONG
 

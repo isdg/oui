@@ -41,7 +41,7 @@ pub fn same(a: &str, b: &str) -> bool {
 }
 
 /// A combining accent; the marks other scripts spell with lie elsewhere.
-fn mark(c: char) -> bool {
+pub fn mark(c: char) -> bool {
     matches!(c, '\u{300}'..='\u{36f}')
 }
 

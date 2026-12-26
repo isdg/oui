@@ -14,6 +14,7 @@ use clap::builder::{EnumValueParser, PossibleValue, TypedValueParser};
 use clap::error::{ContextKind, ContextValue};
 use clap::{Arg, Command, ValueEnum};
 use fastrand::Rng;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::accents;
 use crate::chain::Chain;
@@ -240,8 +241,17 @@ pub fn split(text: &str) -> Vec<String> {
     normalise(text).split_whitespace().map(str::to_owned).collect()
 }
 
-/// Typographic characters folded into what a keyboard types directly.
+/// Typographic characters folded into what a keyboard types directly, and
+/// letters spelled with combining accents into the one it sends.
 pub fn normalise(text: &str) -> String {
+    let composed: String;
+    let text = match text.contains(accents::mark) {
+        true => {
+            composed = text.nfc().collect();
+            &composed
+        }
+        false => text,
+    };
     let fold = |c| match c {
         '‘' | '’' | '‚' | '′' => '\'',
         '“' | '”' | '„' | '«' | '»' | '″' => '"',
@@ -556,6 +566,7 @@ mod tests {
         let text = "«Je m’endors» — dit-il… “ok”";
         assert_eq!(normalise(text), "\"Je m'endors\" - dit-il... \"ok\"");
         assert_eq!(split("a\u{a0}b"), ["a", "b"]);
+        assert_eq!(split("e\u{301}te\u{301}"), ["été"]);
     }
 
     fn uncited(words: &[&str]) -> Passage {

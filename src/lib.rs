@@ -1,5 +1,6 @@
 //! oui — a typing test that finds the keys and bigrams slowing you down.
 
+pub mod accents;
 pub mod chain;
 pub mod config;
 pub mod external;

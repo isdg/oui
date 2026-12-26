@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use clap::ValueEnum;
 
+use crate::accents;
 use crate::stats::Tally;
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -79,7 +80,7 @@ impl Layout {
         let lower = c.to_lowercase().next().filter(|&l| l != c);
         find(c)
             .or_else(|| lower.and_then(find))
-            .or_else(|| base(c).and_then(find))
+            .or_else(|| find(accents::base(c)))
     }
 
     /// The character a key types unshifted; `None` for the space bar.
@@ -103,22 +104,6 @@ impl Layout {
         let layouts = [Layout::Qwerty, Layout::Jcuken];
         layouts.into_iter().rev().max_by_key(|&l| placed(l)).unwrap_or_default()
     }
-}
-
-/// The plain letter under a Latin letter with a diacritic.
-fn base(c: char) -> Option<char> {
-    let letter = match c.to_lowercase().next()? {
-        'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' | 'æ' => 'a',
-        'ç' => 'c',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'î' | 'ï' | 'í' | 'ì' => 'i',
-        'ñ' => 'n',
-        'ô' | 'ö' | 'ó' | 'ò' | 'õ' | 'œ' => 'o',
-        'ù' | 'û' | 'ü' | 'ú' => 'u',
-        'ÿ' | 'ý' => 'y',
-        _ => return None,
-    };
-    Some(letter)
 }
 
 /// Tallies summed per physical key, shaped like the layout's rows.
@@ -350,6 +335,7 @@ mod tests {
         assert_eq!(Layout::Qwerty.locate('é'), Layout::Qwerty.locate('e'));
         assert_eq!(Layout::Qwerty.locate('Ê'), Layout::Qwerty.locate('e'));
         assert_eq!(Layout::Qwerty.locate('ç'), Layout::Qwerty.locate('c'));
+        assert_eq!(Layout::Qwerty.locate('ő'), Layout::Qwerty.locate('o'));
         assert_eq!(Layout::Qwerty.locate('€'), None);
     }
 

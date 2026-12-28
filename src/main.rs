@@ -223,7 +223,8 @@ struct TestArgs {
     #[arg(short, long, alias = "inkognito")]
     incognito: bool,
     /// Go on from where the last test of FILE, else of text mode, stopped:
-    /// in its mode, language, --plain and --accents, unless given.
+    /// in its mode, language and --plain, with its accents if it kept
+    /// them, unless given.
     #[arg(short = 'c', long = "continue", conflicts_with = "practice")]
     resume: bool,
 }

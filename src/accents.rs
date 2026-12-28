@@ -15,11 +15,15 @@ pub fn strip(word: &str) -> Cow<'_, str> {
     let mut out = String::with_capacity(word.len());
     let mut chars = word.nfc().peekable();
     while let Some(c) = chars.next() {
+        if mark(c) && out.ends_with(char::is_alphabetic) {
+            continue;
+        }
+        let c = letter(c);
         if let Some(letters) = spelled(c) {
             let shouted = chars.peek().is_none_or(|next| !next.is_lowercase());
             out.push_str(&cased(letters, c.is_uppercase(), shouted));
-        } else if !mark(c) || !out.ends_with(char::is_alphabetic) {
-            out.push(letter(c));
+        } else {
+            out.push(c);
         }
     }
     Cow::Owned(out)
@@ -67,6 +71,8 @@ fn spelled(c: char) -> Option<&'static str> {
         'ø' | 'Ø' => "o",
         'ł' | 'Ł' => "l",
         'đ' | 'Đ' => "d",
+        'ħ' | 'Ħ' => "h",
+        'ŧ' | 'Ŧ' => "t",
         'ı' => "i",
         _ => return None,
     })
@@ -113,6 +119,8 @@ mod tests {
             ("Straße", "Strasse"),
             ("Łódź", "Lodz"),
             ("Øre", "Ore"),
+            ("Ħŧ", "Ht"),
+            ("Ǽsir ǿ", "Aesir o"),
         ] {
             assert_eq!(strip(word), plain);
         }

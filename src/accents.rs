@@ -36,7 +36,7 @@ pub fn base(c: char) -> char {
 
 /// Whether `word` holds an accent [`strip`] takes off.
 pub fn any(word: &str) -> bool {
-    strip(word) != word
+    !word.is_ascii() && !word.nfc().eq(strip(word).chars())
 }
 
 /// Whether two words are the same but for their accents.
@@ -143,6 +143,11 @@ mod tests {
             assert_eq!(strip(word), word);
             assert!(!any(word), "{word}");
         }
+    }
+
+    #[test]
+    fn letters_unicode_never_composes_hold_no_accent() {
+        assert!(!any("ल\u{95c}का") && any("e\u{301}"));
     }
 
     #[test]

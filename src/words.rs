@@ -508,7 +508,8 @@ impl Source {
 
     /// The first word of an ordered source that a test of `words` could
     /// have started on, its passage cited `cite`; wraps as `take` does.
-    /// Accents may differ, as either may be typed without.
+    /// Accents may differ, as either may be typed without, unless the very
+    /// words are found.
     pub fn locate(
         &self,
         cite: Option<&str>,
@@ -522,12 +523,13 @@ impl Source {
             return None;
         }
         let word = |at: usize, i: usize| &text[(at + i) % text.len()];
-        let starts = |&at: &usize| {
-            let typed =
-                (0..words.len()).all(|i| accents::same(word(at, i), &words[i]));
-            typed && self.cite(at) == cite
+        let find = |same: fn(&str, &str) -> bool| {
+            (0..text.len()).find(|&at| {
+                (0..words.len()).all(|i| same(word(at, i), &words[i]))
+                    && self.cite(at) == cite
+            })
         };
-        (0..text.len()).find(starts)
+        find(|a, b| a == b).or_else(|| find(accents::same))
     }
 
     /// `n` words; texts and passages continue from word `from`, wrapping.
@@ -928,6 +930,8 @@ mod tests {
         assert_eq!(find(Some("X"), &[]), None);
         let accented = Source::Text(owned(&["ou", "où", "là"]));
         assert_eq!(accented.locate(None, &owned(&["ou", "la"])), Some(1));
+        let twice = Source::Text(owned(&["ou", "la", "où", "là"]));
+        assert_eq!(twice.locate(None, &owned(&["où", "là"])), Some(2));
         let text = Source::Text(owned(&["a", "b", "a", "c"]));
         assert_eq!(text.locate(None, &owned(&["a", "c"])), Some(2));
         assert_eq!(text.locate(Some("X"), &owned(&["a"])), None);

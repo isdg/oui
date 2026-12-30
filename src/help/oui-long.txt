@@ -61,6 +61,9 @@ HOW LONG
 HOW IT IS SHOWN AND KEPT
 -------------------------------------------------------------------------------
 
+    -v, --view        How the text to type is shown: slide (default), one
+                      line gliding past the cursor, which stays put, or
+                      page, the whole text, the cursor moving along it.
     -k, --layout      The keyboard heatmaps are drawn on, qwerty or jcuken;
                       told from the words by default, so Russian gets ЙЦУКЕН.
         --theme       The terminal's background, light (default) or dark:
@@ -87,6 +90,7 @@ override it.
     accents  = true             # as --accents
     words    = 50               # or time = 60
     layout   = auto             # or qwerty, jcuken
+    view     = slide            # or page: the whole text
     theme    = light            # or dark
 
 -------------------------------------------------------------------------------

@@ -11,7 +11,9 @@ pub mod typing;
 
 use std::time::Duration;
 
+use ratatui::style::Stylize;
 use ratatui::text::Line;
+use ratatui::widgets::Block;
 
 /// Widest the screens grow; wider terminals get margins.
 pub const MAX_WIDTH: u16 = 100;
@@ -27,6 +29,17 @@ pub fn show(c: char) -> char {
         '␣'
     } else {
         c
+    }
+}
+
+/// `block` with where its text is from on its bottom border.
+fn cited<'a>(block: Block<'a>, cite: Option<&str>) -> Block<'a> {
+    match cite {
+        Some(cite) => {
+            let cite = Line::from(format!(" {cite} ")).italic();
+            block.title_bottom(cite.right_aligned())
+        }
+        None => block,
     }
 }
 

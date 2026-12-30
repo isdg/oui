@@ -23,6 +23,7 @@ use oui::typos::Typos;
 use oui::ui;
 use oui::ui::glide::Glide;
 use oui::ui::results::{Keys, Page};
+use oui::ui::typing::View;
 use oui::versus::{self, Past, Versus};
 
 use crate::{hangup, VERSUS};
@@ -38,13 +39,19 @@ pub struct ResultsArgs {
     pub theme: Option<Theme>,
 }
 
-pub fn run(args: &ResultsArgs, theme: Theme, store: Store) -> Result<()> {
+pub fn run(
+    args: &ResultsArgs,
+    theme: Theme,
+    view: View,
+    store: Store,
+) -> Result<()> {
     let history = store.load()?;
     if history.records.is_empty() {
         println!("no tests recorded in {}", store.history().display());
         return Ok(());
     }
     let mut app = App::new(history.records, theme, store);
+    app.view = view;
     if history.skipped > 0 {
         let skipped = history.skipped;
         app.notice = Some(format!("{skipped} unreadable lines skipped"));
@@ -74,6 +81,8 @@ fn events(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
 struct App {
     store: Store,
     theme: Theme,
+    /// How a text typed again is shown.
+    view: View,
     /// Every test, oldest first, and each as others are compared with it.
     records: Vec<Record>,
     past: Vec<Past>,
@@ -177,6 +186,7 @@ impl App {
         let mut app = App {
             store,
             theme,
+            view: View::default(),
             past: records.iter().map(Past::from).collect(),
             texts: records.iter().map(searched).collect(),
             records,
@@ -395,7 +405,8 @@ impl App {
         if let Some(retry) = &mut self.retry {
             let Retry { session, meta, title, glide } = retry;
             let cite = meta.cite.as_deref();
-            ui::typing::draw(frame, session, glide, now, title, cite);
+            let view = self.view;
+            ui::typing::draw(frame, session, view, glide, now, title, cite);
             return;
         }
         let notice = self.notice.as_deref();

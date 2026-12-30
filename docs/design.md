@@ -21,34 +21,48 @@ Non-goals: themes, multiplayer.
 
 ## Typing screen
 
-Two bands at the centre, under a one-line header:
+One band at the centre, under a one-line header. By default it slides:
 
 ```
- french · 50 words                                 0:12   64 wpm   97%
+ oui · french text                                        6/50 · 1 miss
 ┌──────────────────────────────────────────────────────────────────────┐
-│               maison est grande et le jardin aussi                   │ slider
-└──────────────────────────────────────────────────────────────────────┘
+│               maison est grande et le jardin aussi                   │
+└──────────────────────────────────────────── Proust, Swann (1913) ────┘
+```
+
+With `--view page` it is the whole text:
+
+```
+ oui · french text                                        6/50 · 1 miss
 ┌──────────────────────────────────────────────────────────────────────┐
-│ la maison est grande et le jardin aussi mais il faut voir avec lui   │ text
+│ la maison est grande et le jardin aussi mais il faut voir avec lui   │
 │ si nous pouvons venir demain chez votre père                         │
-└──────────────────────────────────────────────────────────────────────┘
- esc results · tab restart · ctrl-c quit
+└──────────────────────────────────────────── Proust, Swann (1913) ────┘
 ```
 
-- **Slider** — one line that scrolls horizontally so the cursor stays at the
+- **Slide** — one line that scrolls horizontally so the cursor stays at the
   centre: the words just typed slide off to the left, upcoming ones come in
-  from the right.
-- **Text** — the whole test, word-wrapped as in ttyper, scrolled so the
-  current line is always visible. A done word is green when right; a wrong
-  one keeps its marks character by character -- hits green, misses red,
-  what was never typed dimmed and underlined -- as the results' text does.
-  The current word is bold, the rest dimmed. The box is as tall as the text,
-  up to half the screen, and keeps its height as words overflow. A timed
-  text grows, so its box is full height from the start.
+  from the right. The eyes stay in one place, but nothing shows how much is
+  left, so the header does.
+- **Page** — the whole test, word-wrapped as in ttyper, scrolled so the
+  current line is always visible. The box is as tall as the text, up to the
+  whole screen, and keeps its height as words overflow. A timed text grows,
+  so its box has half the screen from the start.
+- The two were shown at once, with a box for the current word between them:
+  the same words three times. Which one to keep is a matter of taste, so it
+  is a setting.
+- **Emphasis** — what is to be typed is what the eyes are on, a few
+  characters ahead of the fingers: typed words are dimmed, those to come
+  are not, the current one is bold. A wrong word keeps its marks character
+  by character: misses red, what was never typed dimmed and underlined.
+  The results' text, which is about what was typed, has the hits green.
+- **Header** — words done, or time left, and misses. WPM and accuracy were
+  here, but over the first seconds of a short test they jump about, and one
+  miss in ten keys reads as 90%.
+- The keys are listed until the first one is typed.
 
-The cursor is on the next character in both, and on the space once a word
-is typed out. A box of its own for the current word, as there was between
-the two, repeated them.
+The cursor is on the next character, and on the space once a word is typed
+out.
 
 ### Editing rules
 

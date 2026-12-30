@@ -2,13 +2,13 @@
 //! as it was typed, hits green and misses red, words never reached dimmed.
 
 use ratatui::layout::{Constraint, Layout};
-use ratatui::style::Stylize;
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph};
 use ratatui::Frame;
 
 use super::typing::{as_typed, width_as_typed, wrap};
-use super::MAX_WIDTH;
+use super::{cited, MAX_WIDTH};
 use crate::session::Session;
 
 /// The keys under a test just typed.
@@ -36,11 +36,8 @@ pub fn draw(
     let heading = Line::from(vec![" oui".bold(), format!(" · {title}").into()]);
     frame.render_widget(heading, header);
 
-    let mut block = Block::bordered().padding(Padding::horizontal(1));
-    if let Some(cite) = cite {
-        let cite = Line::from(format!(" {cite} ")).italic().right_aligned();
-        block = block.title_bottom(cite);
-    }
+    let block = Block::bordered().padding(Padding::horizontal(1));
+    let block = cited(block, cite);
     let inner = block.inner(text);
     let words: Vec<(&str, Option<&str>)> = (0..s.words().len())
         .map(|i| (s.words()[i].as_str(), typed(s, i)))
@@ -56,7 +53,8 @@ pub fn draw(
             if i > row.start {
                 spans.push(Span::raw(" "));
             }
-            spans.extend(as_typed(words[i].0, words[i].1));
+            let (word, typed) = words[i];
+            spans.extend(as_typed(word, typed, Style::new().green()));
         }
         Line::from(spans)
     };

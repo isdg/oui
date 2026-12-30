@@ -1,10 +1,11 @@
-//! The typing screen: a header, the sliding line, and the whole text below
-//! it as in ttyper, the two at the centre.
+//! The typing screen: a header and, at the centre, the text in one band: a
+//! line that slides past the cursor, or the whole of it as in ttyper.
 
 use std::cmp::Ordering;
 use std::ops::Range;
 use std::time::Instant;
 
+use clap::ValueEnum;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -12,18 +13,29 @@ use ratatui::widgets::{Block, Padding, Paragraph};
 use ratatui::Frame;
 
 use super::glide::Glide;
-use super::{clock, MAX_WIDTH};
+use super::{cited, clock, MAX_WIDTH};
 use crate::session::Session;
-use crate::stats;
 
 /// Words either side of the cursor the slider lays out.
 const REACH: usize = 20;
 
+/// How the text to type is shown.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    /// One line that slides, the cursor staying at its centre.
+    #[default]
+    Slide,
+    /// The whole text, the cursor moving along it.
+    #[value(alias = "plain")]
+    Page,
+}
+
 /// The screen; `cite` names where the text is from, under it, and
-/// `glide` carries the slider over jumps between frames.
+/// `glide` carries the sliding line over jumps between frames.
 pub fn draw(
     frame: &mut Frame,
     s: &Session,
+    view: View,
     glide: &mut Glide,
     now: Instant,
     title: &str,
@@ -32,23 +44,32 @@ pub fn draw(
     use Constraint::{Fill, Length};
 
     let area = frame.area().centered_horizontally(Constraint::Max(MAX_WIDTH));
-    let room = area.height.saturating_sub(5);
-    let [header, _, slider, text, _, footer] = Layout::vertical([
+    let height = match view {
+        View::Slide => 3,
+        View::Page => text_height(s, area.width, area.height.saturating_sub(2)),
+    };
+    let [header, _, band, _, footer] = Layout::vertical([
         Length(1),
         Fill(1),
-        Length(3),
-        Length(text_height(s, area.width, room)),
+        Length(height),
         Fill(1),
         Length(1),
     ])
     .areas(area);
     draw_header(frame, header, s, now, title);
-    draw_slider(frame, slider, s, glide, now);
-    draw_text(frame, text, s, cite);
-    let keys = " esc results · tab restart · ctrl-c quit";
-    frame.render_widget(Line::from(keys).dim(), footer);
+    match view {
+        View::Slide => draw_slider(frame, band, s, glide, now, cite),
+        View::Page => draw_text(frame, band, s, cite),
+    }
+    if !s.started() {
+        let keys = " esc results · tab restart · ctrl-c quit";
+        frame.render_widget(Line::from(keys).dim(), footer);
+    }
 }
 
+/// The title, then how far the test is, or the time it has left, and its
+/// misses. No speed: over a few seconds it jumps about, and the results
+/// give it.
 fn draw_header(
     frame: &mut Frame,
     area: Rect,
@@ -56,15 +77,23 @@ fn draw_header(
     now: Instant,
     title: &str,
 ) {
-    let elapsed = s.elapsed(now);
-    let shown =
-        s.limit().map_or(elapsed, |limit| limit.saturating_sub(elapsed));
-    let wpm = stats::wpm(s.correct_chars(), elapsed);
-    let accuracy = stats::accuracy(s.log()) * 100.0;
-    let live = format!("{}   {wpm:.0} wpm   {accuracy:.0}% ", clock(shown));
+    let place = match s.limit() {
+        Some(limit) => clock(limit.saturating_sub(s.elapsed(now))),
+        None => format!("{}/{}", s.current(), s.words().len()),
+    };
+    let misses = match s.slips().len() {
+        0 => String::new(),
+        1 => " · 1 miss".to_string(),
+        n => format!(" · {n} misses"),
+    };
     let left = Line::from(vec![" oui".bold(), format!(" · {title}").into()]);
+    let right = Line::from(format!(" {place}{misses} ")).right_aligned();
     frame.render_widget(left, area);
-    frame.render_widget(Line::from(live).right_aligned(), area);
+    let width = u16::try_from(right.width()).unwrap_or(area.width);
+    let [_, corner] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(width)])
+            .areas(area);
+    frame.render_widget(right, corner);
 }
 
 /// One line scrolled so the cursor sits at its centre, gliding there
@@ -75,6 +104,7 @@ fn draw_slider(
     s: &Session,
     glide: &mut Glide,
     now: Instant,
+    cite: Option<&str>,
 ) {
     let cur = s.current();
     let from = cur.saturating_sub(REACH);
@@ -87,18 +117,19 @@ fn draw_slider(
         spans.extend(word(s, i));
         spans.push(space(s, i));
     }
-    slide(frame, area, spans, at);
+    slide(frame, area, spans, at, cite);
 }
 
 /// A line in a bordered stripe, slid so that its character `at` sits at
-/// the centre.
+/// the centre, and where it is from under it.
 pub(super) fn slide(
     frame: &mut Frame,
     area: Rect,
     mut line: Vec<Span<'static>>,
     at: usize,
+    cite: Option<&str>,
 ) {
-    let block = Block::bordered();
+    let block = cited(Block::bordered(), cite);
     let half = usize::from(block.inner(area).width / 2);
     line.insert(0, Span::raw(" ".repeat(half)));
     let scroll = u16::try_from(at).unwrap_or(u16::MAX);
@@ -106,18 +137,17 @@ pub(super) fn slide(
     frame.render_widget(slider.block(block), area);
 }
 
-/// Rows the text's box takes: as many as its words, up to half the `room`.
-/// It never changes as they are typed: a word that overflows onto another
-/// line scrolls, and a timed text, which grows, has its box full height.
+/// Rows the text's box takes: as many as its words, up to the `room`. It
+/// never changes as they are typed: a word that overflows onto another
+/// line scrolls, and a timed text, which grows, has half the room.
 fn text_height(s: &Session, width: u16, room: u16) -> u16 {
-    let most = room.div_ceil(2);
     if s.limit().is_some() {
-        return most;
+        return room.div_ceil(2);
     }
     let widths: Vec<usize> =
         s.words().iter().map(|w| width_as_typed(w, None)).collect();
     let rows = wrap(&widths, line_width(width.saturating_sub(4))).len();
-    u16::try_from(rows + 2).unwrap_or(most).min(most)
+    u16::try_from(rows + 2).unwrap_or(room).min(room)
 }
 
 /// Columns of a line of text, one kept free for the cursor after a word.
@@ -127,11 +157,8 @@ fn line_width(inner: u16) -> usize {
 
 /// The whole text, wrapped and scrolled only as far as [`first_row`] needs.
 fn draw_text(frame: &mut Frame, area: Rect, s: &Session, cite: Option<&str>) {
-    let mut block = Block::bordered().padding(Padding::horizontal(1));
-    if let Some(cite) = cite {
-        let cite = Line::from(format!(" {cite} ")).italic().right_aligned();
-        block = block.title_bottom(cite);
-    }
+    let block = Block::bordered().padding(Padding::horizontal(1));
+    let block = cited(block, cite);
     let inner = block.inner(area);
     let widths: Vec<usize> =
         (0..s.words().len()).map(|i| width(s, i)).collect();
@@ -179,15 +206,17 @@ fn space(s: &Session, i: usize) -> Span<'static> {
     Span::styled(" ", if due { style.reversed() } else { style })
 }
 
-/// Word `i` coloured by how it was typed; the current one carries a cursor.
+/// Word `i`: faded once typed, but for its misses, so that what is still to
+/// type stands out; the current one is bold and carries the cursor.
 fn word(s: &Session, i: usize) -> Vec<Span<'static>> {
     let target = &s.words()[i];
+    let hit = Style::new().dim();
     match i.cmp(&s.current()) {
-        Ordering::Less => as_typed(target, Some(&s.typed()[i])),
-        Ordering::Greater => as_typed(target, None),
+        Ordering::Less => as_typed(target, Some(&s.typed()[i]), hit),
+        Ordering::Greater => vec![Span::raw(target.to_string())],
         Ordering::Equal => {
             let typed = s.input().chars().count();
-            let mut spans = typed_spans(target, s.input());
+            let mut spans = typed_spans(target, s.input(), hit);
             for (j, c) in target.chars().enumerate().skip(typed) {
                 let style = Style::new().bold();
                 let style = if j == typed { style.reversed() } else { style };
@@ -204,20 +233,21 @@ pub(super) fn width_as_typed(target: &str, typed: Option<&str>) -> usize {
     target.chars().count().max(typed)
 }
 
-/// A word as it was typed: whole and green when right, else character by
-/// character, with the characters never typed dimmed and underlined; a
-/// word not typed at all is dimmed.
+/// A word as it was typed: whole and styled as a `hit` when right, else
+/// character by character, with the characters never typed dimmed and
+/// underlined; a word not typed at all is dimmed.
 pub(super) fn as_typed(
     target: &str,
     typed: Option<&str>,
+    hit: Style,
 ) -> Vec<Span<'static>> {
     let Some(typed) = typed else {
         return vec![Span::styled(target.to_string(), Style::new().dim())];
     };
     if typed == target {
-        return vec![Span::styled(target.to_string(), Style::new().green())];
+        return vec![Span::styled(target.to_string(), hit)];
     }
-    let mut spans = typed_spans(target, typed);
+    let mut spans = typed_spans(target, typed, hit);
     let rest: String = target.chars().skip(typed.chars().count()).collect();
     if !rest.is_empty() {
         spans.push(Span::styled(rest, Style::new().red().dim().underlined()));
@@ -225,12 +255,12 @@ pub(super) fn as_typed(
     spans
 }
 
-/// The typed part of a word: target characters green when hit and red when
-/// missed, then any overflow as typed.
-pub(super) fn typed_spans(target: &str, input: &str) -> Vec<Span<'static>> {
+/// The typed part of a word: target characters styled `hit` when they were
+/// and red when missed, then any overflow as typed.
+fn typed_spans(target: &str, input: &str, hit: Style) -> Vec<Span<'static>> {
     let mut want = target.chars();
     let span = |c: char| match want.next() {
-        Some(w) if w == c => Span::styled(w.to_string(), Style::new().green()),
+        Some(w) if w == c => Span::styled(w.to_string(), hit),
         Some(w) => Span::styled(w.to_string(), Style::new().red()),
         None => Span::styled(c.to_string(), Style::new().light_red()),
     };
@@ -296,10 +326,11 @@ mod tests {
         assert_eq!((first_row(1, 2, 1), first_row(0, 2, 1)), (1, 0));
         let s = session(&["abcd", "efgh", "ijkl"], "abcdxx efgh i");
         let (glide, now) = (&mut Glide::default(), Instant::now());
-        for height in [24, 10] {
-            let rows =
-                render(20, height, |f| draw(f, &s, glide, now, "en", None));
-            let text = rows.iter().filter(|r| r.contains('│')).nth(1);
+        for height in [24, 5] {
+            let rows = render(20, height, |f| {
+                draw(f, &s, View::Page, glide, now, "en", None)
+            });
+            let text = rows.iter().find(|r| r.contains('│'));
             assert!(text.unwrap().contains("ijkl"), "{}", rows.join("\n"));
         }
     }
@@ -319,13 +350,17 @@ mod tests {
 
     #[test]
     fn words_show_how_they_were_typed() {
-        assert_eq!(as_typed("ab", Some("ab"))[0].style, Style::new().green());
-        let wrong = as_typed("abc", Some("ax"));
+        let hit = Style::new().green();
+        assert_eq!(as_typed("ab", Some("ab"), hit)[0].style, hit);
+        let wrong = as_typed("abc", Some("ax"), hit);
         assert_eq!(text(&wrong), ["a", "b", "c"]);
         assert_eq!(wrong[1].style, Style::new().red());
         assert_eq!(wrong[2].style, Style::new().red().dim().underlined());
-        assert_eq!(text(&as_typed("ab", Some("abcd"))), ["a", "b", "c", "d"]);
-        assert_eq!(as_typed("ab", None)[0].style, Style::new().dim());
+        assert_eq!(
+            text(&as_typed("ab", Some("abcd"), hit)),
+            ["a", "b", "c", "d"]
+        );
+        assert_eq!(as_typed("ab", None, hit)[0].style, Style::new().dim());
     }
 
     #[test]
@@ -334,20 +369,21 @@ mod tests {
         let missed = word(&s, 0);
         assert_eq!(text(&missed), ["a", "b", "c"]);
         let styles: Vec<Style> = missed.iter().map(|s| s.style).collect();
-        let (hit, miss) = (Style::new().green(), Style::new().red());
+        let (hit, miss) = (Style::new().dim(), Style::new().red());
         assert_eq!(styles, [hit, miss, hit], "only the b is marked");
-        assert_eq!(word(&s, 1), as_typed("de", Some("de")));
+        assert_eq!(word(&s, 1), as_typed("de", Some("de"), hit));
         assert_eq!(word(&s, 2)[0].style, Style::new().bold().reversed());
     }
 
     #[test]
     fn typed_spans_show_targets_then_overflow() {
-        let spans = typed_spans("ab", "xbz");
+        let hit = Style::new().green();
+        let spans = typed_spans("ab", "xbz", hit);
         let text: Vec<_> =
             spans.iter().map(|s| s.content.to_string()).collect();
         assert_eq!(text, ["a", "b", "z"]);
         assert_eq!(spans[0].style, Style::new().red());
-        assert_eq!(spans[1].style, Style::new().green());
+        assert_eq!(spans[1].style, hit);
     }
 
     #[test]
@@ -379,27 +415,37 @@ mod tests {
         assert_eq!(height(&session(&words, "")), 5, "four words a line");
         let overflown = session(&words, "abcdxxxxxxxxxxxxxxx");
         assert_eq!(height(&overflown), 5);
-        assert_eq!(height(&session(&["abcd"; 90], "")), 10, "half the room");
+        assert_eq!(height(&session(&["abcd"; 90], "")), 19, "all the room");
         let words = words.map(str::to_owned).to_vec();
         let timed = Session::new(words, Some(Duration::from_secs(9)));
-        assert_eq!(height(&timed), 10);
+        assert_eq!(height(&timed), 10, "half of it, to grow in");
         assert_eq!(text_height(&timed, 0, 0), 0);
     }
 
     fn screen(s: &Session, glide: &mut Glide, now: Instant) -> Vec<String> {
-        render(40, 16, |f| draw(f, s, glide, now, "english", None))
+        shown(s, View::Slide, glide, now)
+    }
+
+    fn shown(
+        s: &Session,
+        view: View,
+        glide: &mut Glide,
+        now: Instant,
+    ) -> Vec<String> {
+        let cite = Some("Austen, Emma (1815)");
+        render(40, 15, |f| draw(f, s, view, glide, now, "english", cite))
     }
 
     /// The character at the centre of the slider.
     fn centre(s: &Session, glide: &mut Glide, now: Instant) -> Option<char> {
-        screen(s, glide, now)[6].chars().nth(20)
+        screen(s, glide, now)[7].chars().nth(20)
     }
 
     #[test]
     fn slider_centres_the_cursor() {
         let s = session(&["ab", "cd", "ef"], "ab ");
         let rows = screen(&s, &mut Glide::default(), Instant::now());
-        assert_eq!(rows[6].chars().nth(20), Some('c'), "{}", rows.join("\n"));
+        assert_eq!(rows[7].chars().nth(20), Some('c'), "{}", rows.join("\n"));
     }
 
     #[test]
@@ -422,27 +468,79 @@ mod tests {
     }
 
     #[test]
-    fn screen_shows_header_slider_and_text() {
+    fn each_view_shows_the_text_in_a_box_of_its_own() {
         let s = session(&["ab", "cd", "ef"], "ab c");
-        // Not at once, or the rate is wide enough to cover the title.
-        let later = Instant::now() + Duration::from_secs(60);
-        let rows = screen(&s, &mut Glide::default(), later);
-        let screen = rows.join("\n");
-        assert!(rows[0].starts_with(" oui · english"), "{screen}");
-        assert_eq!(screen.matches('┌').count(), 2, "{screen}");
-        assert!(screen.contains("│ ab cd ef"), "text area");
-        assert!(screen.contains("esc results"));
-        assert!(!screen.contains("Austen"));
+        for view in [View::Slide, View::Page] {
+            let glide = &mut Glide::default();
+            let rows = shown(&s, view, glide, Instant::now());
+            let screen = rows.join("\n");
+            assert!(rows[0].starts_with(" oui · english"), "{screen}");
+            assert_eq!(screen.matches('┌').count(), 1, "{screen}");
+            assert_eq!(screen.matches("ab cd ef").count(), 1, "{screen}");
+            let page = screen.contains("│ ab cd ef");
+            assert_eq!(page, view == View::Page, "{screen}");
+            let bottom = rows.iter().find(|r| r.contains('└')).unwrap();
+            assert!(bottom.ends_with("─ Austen, Emma (1815) ┘"), "{bottom}");
+        }
     }
 
     #[test]
-    fn text_area_cites_its_source_underneath() {
-        let s = session(&["ab", "cd"], "");
-        let cite = Some("Austen, Emma (1815)");
-        let glide = &mut Glide::default();
+    fn the_keys_show_until_the_first_one() {
+        let hints = |keys| {
+            let s = session(&["ab", "cd"], keys);
+            let rows = screen(&s, &mut Glide::default(), Instant::now());
+            rows.join("\n").contains("esc results")
+        };
+        assert!(hints("") && !hints("a"));
+    }
+
+    #[test]
+    fn the_header_tells_how_far_and_what_was_missed() {
+        let header = |s: &Session, now| {
+            screen(s, &mut Glide::default(), now)[0].trim_end().to_string()
+        };
         let now = Instant::now();
-        let rows = render(40, 16, |f| draw(f, &s, glide, now, "en", cite));
-        let bottom = rows.iter().rfind(|r| r.contains('└')).unwrap();
-        assert!(bottom.ends_with("─ Austen, Emma (1815) ┘"), "{bottom}");
+        let words = ["ab", "cd", "ef"];
+        let right = |keys| header(&session(&words, keys), now);
+        assert!(right("").ends_with(" 0/3"));
+        assert!(right("ab c").ends_with(" 1/3"), "{}", right("ab c"));
+        assert!(right("ab x").ends_with(" 1/3 · 1 miss"));
+        assert!(right("xb xd ").ends_with(" 2/3 · 2 misses"));
+        let words = words.map(str::to_owned).to_vec();
+        let mut timed = Session::new(words, Some(Duration::from_secs(60)));
+        timed.apply(Input::Char('x'), now);
+        let later = header(&timed, now + Duration::from_secs(18));
+        assert!(later.ends_with(" 0:42 · 1 miss"), "{later}");
+    }
+
+    #[test]
+    fn a_long_title_gives_way_to_the_place() {
+        let (s, now) = (session(&["ab", "cd"], "x"), Instant::now());
+        let title = "x".repeat(60);
+        let rows = render(40, 9, |f| {
+            draw(f, &s, View::Slide, &mut Glide::default(), now, &title, None)
+        });
+        assert!(rows[0].ends_with("xx 0/2 · 1 miss "), "{}", rows[0]);
+    }
+
+    #[test]
+    fn words_to_come_stand_out_from_those_typed() {
+        let s = session(&["ab", "cd", "ef"], "ab c");
+        let styles =
+            |i| word(&s, i).iter().map(|s| s.style).collect::<Vec<_>>();
+        let (faded, bold) = (Style::new().dim(), Style::new().bold());
+        assert_eq!(styles(0), [faded]);
+        assert_eq!(styles(1), [faded, bold.reversed()]);
+        assert_eq!(styles(2), [Style::new()]);
+    }
+
+    #[test]
+    fn plain_is_another_name_for_the_page() {
+        let view = |name| View::from_str(name, true);
+        assert_eq!(view("plain"), Ok(View::Page));
+        assert_eq!(
+            (view("page"), view("slide")),
+            (view("plain"), Ok(View::default()))
+        );
     }
 }

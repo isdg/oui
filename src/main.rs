@@ -214,6 +214,10 @@ struct TestArgs {
     /// default, so Russian text gets ЙЦУКЕН.
     #[arg(short = 'k', long, value_enum)]
     layout: Option<Layout>,
+    /// How the text to type is shown: a line that slides past the cursor
+    /// (default), or the whole page of it, which `plain` names too.
+    #[arg(short, long, value_enum)]
+    view: Option<ui::typing::View>,
     /// The terminal's background, light (default) or dark: heatmap tiles
     /// are tinted to stand out from it the worse the key. $OUI_THEME sets
     /// it too, over ~/.ouirc, for a shell that knows the theme.
@@ -317,6 +321,8 @@ struct Setup {
     source: Source,
     limit: Limit,
     layout: Layout,
+    /// What is typed, and the same with how much of it.
+    what: String,
     title: String,
     meta: Meta,
     extras: Vec<Extra>,
@@ -330,13 +336,16 @@ struct Run {
     feed: Feed,
     limit: Limit,
     layout: Layout,
+    /// What is typed, and the same with how much of it.
+    what: String,
     title: String,
     meta: Meta,
 }
 
 impl Run {
     fn new(setup: Setup) -> Self {
-        let Setup { source, limit, layout, title, meta, extras, .. } = setup;
+        let Setup { source, limit, layout, what, title, meta, extras, .. } =
+            setup;
         let feed = Feed {
             source,
             decorator: Decorator::new(&extras),
@@ -345,7 +354,7 @@ impl Run {
             resume: None,
             rng: Rng::new(),
         };
-        Run { feed, limit, layout, title, meta }
+        Run { feed, limit, layout, what, title, meta }
     }
 }
 
@@ -469,7 +478,12 @@ impl App {
     }
 
     fn title(&self) -> String {
-        let mut title = self.run.title.clone();
+        self.marked(&self.run.title)
+    }
+
+    /// `title` and what sets the test apart from others named so.
+    fn marked(&self, title: &str) -> String {
+        let mut title = title.to_string();
         if self.retrying {
             title.push_str(" · retry");
         }
@@ -635,13 +649,15 @@ impl App {
     /// Draws the screen; a scrolled text keeps the scroll it could show.
     fn draw(&mut self, frame: &mut Frame, now: Instant) {
         let title = self.title();
+        let what = self.marked(&self.run.what);
         let cite = self.run.feed.cite();
         let incognito = self.flagged();
         let text = self.parked.as_ref().unwrap_or(&self.run);
         match &mut self.screen {
             Screen::Typing(session) => {
+                let view = self.args.view.unwrap_or_default();
                 let glide = &mut self.glide;
-                ui::typing::draw(frame, session, glide, now, &title, cite)
+                ui::typing::draw(frame, session, view, glide, now, &what, cite)
             }
             Screen::Results { reader: Some(scroll), .. } => {
                 let (reading, cite) = (text.feed.reading(), text.feed.cite());
@@ -797,7 +813,8 @@ fn main() -> Result<()> {
         }
         Some(Cmd::Results(args)) => {
             let theme = background(args.theme, &store)?;
-            results_app::run(&args, theme, store)
+            let view = config(&oui::config::path()?, &store)?.view;
+            results_app::run(&args, theme, view.unwrap_or_default(), store)
         }
         Some(Cmd::Read(args)) => {
             let config = config(&oui::config::path()?, &store)?;
@@ -996,6 +1013,7 @@ fn merge(cli: &TestArgs, config: &Config) -> TestArgs {
         words,
         time,
         layout: cli.layout.or(config.layout),
+        view: cli.view.or(config.view),
         theme: cli.theme.or(config.theme),
         incognito: cli.incognito,
         resume: cli.resume,
@@ -1112,7 +1130,17 @@ fn setup(cli: &TestArgs, store: &Store) -> Result<Setup> {
         Limit::Passage => format!("{what} · one passage"),
     };
     let (incognito, args) = (cli.incognito, cli.clone());
-    Ok(Setup { source, limit, layout, title, meta, extras, incognito, args })
+    Ok(Setup {
+        source,
+        limit,
+        layout,
+        what,
+        title,
+        meta,
+        extras,
+        incognito,
+        args,
+    })
 }
 
 fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
@@ -1342,6 +1370,7 @@ mod tests {
             source,
             limit,
             layout,
+            what: "t".into(),
             title: "t".into(),
             meta: Meta::default(),
             extras: Vec::new(),
@@ -1727,6 +1756,10 @@ mod tests {
         assert_eq!(args.theme, None);
         let dark = oui::config::parse("theme = dark").unwrap();
         assert_eq!(merge(&cli(&[]), &dark).theme, Some(Theme::Dark));
+        let page = oui::config::parse("view = page").unwrap();
+        let view = |args: &[&str]| merge(&cli(args), &page).view;
+        assert_eq!(view(&["notes.txt"]), Some(ui::typing::View::Page));
+        assert_eq!(view(&["-v", "slide"]), Some(ui::typing::View::Slide));
         let light = merge(&cli(&["--theme", "light"]), &dark).theme;
         assert_eq!(light, Some(Theme::Light), "flags win");
 
@@ -1765,6 +1798,7 @@ mod tests {
             "with     =",
             "plain    =",
             "accents  =",
+            "view     =",
         ] {
             assert!(help.contains(needle), "help lacks {needle:?}\n{help}");
         }

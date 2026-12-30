@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, Padding, Paragraph};
 use ratatui::Frame;
 
 use super::typing::wrap;
-use super::MAX_WIDTH;
+use super::{cited, MAX_WIDTH};
 
 const MARK: &str = "▌ ";
 
@@ -78,11 +78,8 @@ pub fn draw(
     let heading = Line::from(vec![" oui".bold(), format!(" · {title}").into()]);
     frame.render_widget(heading, header);
 
-    let mut block = Block::bordered().padding(Padding::horizontal(1));
-    if let Some(cite) = cite {
-        let cite = Line::from(format!(" {cite} ")).italic().right_aligned();
-        block = block.title_bottom(cite);
-    }
+    let block = Block::bordered().padding(Padding::horizontal(1));
+    let block = cited(block, cite);
     let inner = block.inner(text);
     let width = usize::from(inner.width).saturating_sub(MARK.chars().count());
     // Each passage's rows of words, then a blank row before the next.

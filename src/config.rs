@@ -11,6 +11,7 @@ use clap::ValueEnum;
 
 use crate::extras::Extra;
 use crate::keyboard::{Layout, Theme};
+use crate::ui::typing::View;
 use crate::words::Mode;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,6 +25,7 @@ pub struct Config {
     pub time: Option<NonZeroU64>,
     /// `None` also for `layout = auto`, which detects it from the words.
     pub layout: Option<Layout>,
+    pub view: Option<View>,
     pub theme: Option<Theme>,
 }
 
@@ -88,6 +90,7 @@ fn set(config: &mut Config, key: &str, value: &str) -> Result<()> {
         "time" => config.time = Some(number(value)?),
         "layout" if value == "auto" => config.layout = None,
         "layout" => config.layout = Some(choice(value)?),
+        "view" => config.view = Some(choice(value)?),
         "theme" => config.theme = Some(choice(value)?),
         _ => bail!("unknown key '{key}'"),
     }
@@ -127,6 +130,7 @@ mod tests {
             accents  = true
             words    = 30
             layout   = jcuken
+            view     = page
             theme    = dark
         ";
         let config = parse(text).unwrap();
@@ -137,6 +141,7 @@ mod tests {
         assert_eq!(config.accents, Some(true));
         assert_eq!(config.words, NonZeroUsize::new(30));
         assert_eq!(config.layout, Some(Layout::Jcuken));
+        assert_eq!(config.view, Some(View::Page));
         assert_eq!(config.theme, Some(Theme::Dark));
     }
 

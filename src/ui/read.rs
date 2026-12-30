@@ -12,7 +12,7 @@ use ratatui::Frame;
 
 use super::results::rule;
 use super::typing::{slide, wrap};
-use super::{clock, lines, MAX_WIDTH};
+use super::{cited, clock, lines, MAX_WIDTH};
 use crate::read::ReadTest;
 use crate::reads::{Asked, ReadRecord, Turn, View, PASS};
 
@@ -87,14 +87,7 @@ fn frame_of(frame: &mut Frame, title: &str) -> (Rect, Rect) {
 }
 
 fn block(cite: Option<&str>) -> Block<'_> {
-    let block = Block::bordered().padding(Padding::horizontal(1));
-    match cite {
-        Some(cite) => {
-            let cite = Line::from(format!(" {cite} ")).italic();
-            block.title_bottom(cite.right_aligned())
-        }
-        None => block,
-    }
+    cited(Block::bordered().padding(Padding::horizontal(1)), cite)
 }
 
 /// Lines set in the middle of `area`, top to bottom.
@@ -185,7 +178,7 @@ fn band(frame: &mut Frame, test: &ReadTest, title: &str) -> Option<Rect> {
     };
     frame.render_widget(Line::from(keys).dim(), footer);
     if test.paused() {
-        slide(frame, band, vec!["paused".dim()], 3);
+        slide(frame, band, vec!["paused".dim()], 3, None);
     }
     (!test.paused()).then_some(band)
 }
@@ -200,7 +193,7 @@ pub fn stripe(frame: &mut Frame, test: &ReadTest, title: &str, now: Instant) {
     let from = at.saturating_sub(REACH);
     let to = (at + REACH).min(text.len());
     let shown: String = text[from..to].iter().collect();
-    slide(frame, band, vec![Span::raw(shown)], at - from);
+    slide(frame, band, vec![Span::raw(shown)], at - from, None);
 }
 
 /// A paced text a word at a time, each with its [`pivot`] at the centre
@@ -214,7 +207,13 @@ pub fn blink(frame: &mut Frame, test: &ReadTest, title: &str, now: Instant) {
     let part = |of: &[char]| Span::raw(of.iter().collect::<String>());
     let (before, rest) = letters.split_at(at);
     let (on, after) = rest.split_at(1.min(rest.len()));
-    slide(frame, band, vec![part(before), part(on).bold(), part(after)], at);
+    slide(
+        frame,
+        band,
+        vec![part(before), part(on).bold(), part(after)],
+        at,
+        None,
+    );
 }
 
 /// The letter of a word of `letters` the eye takes it in best from: a

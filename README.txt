@@ -74,6 +74,11 @@ Flags:
     -w, --words       Words in the test: 50, the whole file, or one
                       passage.
     -t, --time        Make it a timed test of this many seconds.
+    -v, --view        How the text to type is shown: slide (default), one
+                      line gliding past the cursor, which stays at the
+                      centre, or page (or plain), the whole text, wrapped,
+                      with the cursor moving along it. Not --plain, which is
+                      about the words.
     -k, --layout      Heatmap layout: qwerty or jcuken (alias йцукен);
                       detected from the words when omitted.
     -i, --incognito   Record the tests flagged incognito: oui stat leaves
@@ -101,6 +106,11 @@ While typing:
     tab                      Restart with new words.
     esc                      Show results; quit if nothing is typed yet.
     ctrl-c                   Quit.
+
+The words typed fade, but for the letters you missed, which stay red. The
+header tells how many words are done, or the time left of a timed test, and
+your misses so far; how fast you were is on the results. The keys at the
+bottom go once you type.
 
 On the results screen o shows the text you typed -- hits green, misses red,
 the rest dimmed, with its citation; up/down scroll it and o goes back -- r
@@ -362,6 +372,7 @@ as plcrc; flags override it. Unknown keys are errors.
     accents  = true           # as --accents, for a FILE too
     words    = 50             # or time = 60
     layout   = auto           # or qwerty, jcuken
+    view     = slide          # or page: the whole text
     theme    = light          # or dark: your terminal's background
 
 Your own passages for -m text go in ~/.oui/texts/<language>/*.txt,

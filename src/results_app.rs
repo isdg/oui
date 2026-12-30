@@ -23,7 +23,7 @@ use oui::typos::Typos;
 use oui::ui;
 use oui::ui::glide::Glide;
 use oui::ui::results::{Keys, Page};
-use oui::ui::typing::View;
+use oui::ui::typing::Look;
 use oui::versus::{self, Past, Versus};
 
 use crate::{hangup, VERSUS};
@@ -42,7 +42,7 @@ pub struct ResultsArgs {
 pub fn run(
     args: &ResultsArgs,
     theme: Theme,
-    view: View,
+    look: Look,
     store: Store,
 ) -> Result<()> {
     let history = store.load()?;
@@ -51,7 +51,7 @@ pub fn run(
         return Ok(());
     }
     let mut app = App::new(history.records, theme, store);
-    app.view = view;
+    app.look = look;
     if history.skipped > 0 {
         let skipped = history.skipped;
         app.notice = Some(format!("{skipped} unreadable lines skipped"));
@@ -82,7 +82,7 @@ struct App {
     store: Store,
     theme: Theme,
     /// How a text typed again is shown.
-    view: View,
+    look: Look,
     /// Every test, oldest first, and each as others are compared with it.
     records: Vec<Record>,
     past: Vec<Past>,
@@ -186,7 +186,7 @@ impl App {
         let mut app = App {
             store,
             theme,
-            view: View::default(),
+            look: Look::default(),
             past: records.iter().map(Past::from).collect(),
             texts: records.iter().map(searched).collect(),
             records,
@@ -405,8 +405,8 @@ impl App {
         if let Some(retry) = &mut self.retry {
             let Retry { session, meta, title, glide } = retry;
             let cite = meta.cite.as_deref();
-            let view = self.view;
-            ui::typing::draw(frame, session, view, glide, now, title, cite);
+            let look = self.look;
+            ui::typing::draw(frame, session, look, glide, now, title, cite);
             return;
         }
         let notice = self.notice.as_deref();

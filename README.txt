@@ -81,6 +81,10 @@ Flags:
                       the page; or scroll, the wrapped line you type with
                       the one before it and the one after, moving up a line
                       at a time. Not --plain, which is about the words.
+    --wrap            The most characters a line holds in the views that
+                      wrap the text, all but slide: 66 by default, a
+                      comfortable measure to read. A narrower terminal wraps
+                      sooner. -w is the number of words.
     -k, --layout      Heatmap layout: qwerty or jcuken (alias йцукен);
                       detected from the words when omitted.
     -i, --incognito   Record the tests flagged incognito: oui stat leaves
@@ -375,6 +379,7 @@ as plcrc; flags override it. Unknown keys are errors.
     words    = 50             # or time = 60
     layout   = auto           # or qwerty, jcuken
     view     = slide          # or page, both, scroll
+    wrap     = 66             # characters a line of wrapped text holds
     theme    = light          # or dark: your terminal's background
 
 Your own passages for -m text go in ~/.oui/texts/<language>/*.txt,

@@ -3,6 +3,7 @@
 //! it is from under it.
 
 use std::cmp::Ordering;
+use std::num::NonZeroU16;
 use std::ops::Range;
 use std::time::Instant;
 
@@ -19,6 +20,10 @@ use crate::session::Session;
 
 /// Words either side of the cursor the slider lays out.
 const REACH: usize = 20;
+/// Characters of a wrapped line unless told: a comfortable measure to read.
+const MEASURE: NonZeroU16 = NonZeroU16::new(66).unwrap();
+/// Columns of the text's border and padding.
+const CHROME: u16 = 4;
 /// Lines shown over and under the one typed in the scrolling view.
 const AROUND: u16 = 1;
 /// Rows of the least box that holds a line of text.
@@ -40,12 +45,43 @@ pub enum View {
     Scroll,
 }
 
+/// How the typing screen looks: its view, and the most characters a line
+/// holds where the view wraps the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub view: View,
+    pub wrap: NonZeroU16,
+}
+
+impl Look {
+    /// The look as far as it is set, the rest by default.
+    pub fn new(view: Option<View>, wrap: Option<NonZeroU16>) -> Self {
+        Look { view: view.unwrap_or_default(), wrap: wrap.unwrap_or(MEASURE) }
+    }
+
+    /// Columns the screen takes at most.
+    fn width(self) -> u16 {
+        match self.view {
+            View::Slide => MAX_WIDTH,
+            View::Page | View::Both | View::Scroll => {
+                self.wrap.get().saturating_add(CHROME + 1)
+            }
+        }
+    }
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look::new(None, None)
+    }
+}
+
 /// The screen; `cite` names where the text is from, under it, and
 /// `glide` carries the sliding line over jumps between frames.
 pub fn draw(
     frame: &mut Frame,
     s: &Session,
-    view: View,
+    look: Look,
     glide: &mut Glide,
     now: Instant,
     title: &str,
@@ -53,7 +89,9 @@ pub fn draw(
 ) {
     use Constraint::{Fill, Length};
 
-    let area = frame.area().centered_horizontally(Constraint::Max(MAX_WIDTH));
+    let view = look.view;
+    let width = Constraint::Max(look.width());
+    let area = frame.area().centered_horizontally(width);
     let room = area.height.saturating_sub(2);
     let cite = cite.filter(|_| room > BOXED_LINE);
     let under = u16::from(cite.is_some());
@@ -177,7 +215,7 @@ fn text_height(s: &Session, width: u16, room: u16) -> u16 {
     }
     let widths: Vec<usize> =
         s.words().iter().map(|w| width_as_typed(w, None)).collect();
-    let max = line_width(width.saturating_sub(4));
+    let max = line_width(width.saturating_sub(CHROME));
     let lines = page_lines(&widths, max).len();
     u16::try_from(lines + 2).unwrap_or(room).min(room)
 }
@@ -388,6 +426,35 @@ mod tests {
         s
     }
 
+    fn look(view: View) -> Look {
+        Look { view, ..Look::default() }
+    }
+
+    #[test]
+    fn wrapped_lines_hold_66_characters_unless_told() {
+        let s = session(&["abcd"; 60], "");
+        let widest = |look: Look, width| {
+            let (glide, now) = (&mut Glide::default(), Instant::now());
+            let rows = render(width, 24, |f| {
+                draw(f, &s, look, glide, now, "en", None)
+            });
+            let boxes = boxes(&rows);
+            let lines = boxes.last().unwrap().iter();
+            lines.map(|l| l.chars().count()).max().unwrap()
+        };
+        for view in [View::Page, View::Both, View::Scroll] {
+            let wrap = |n| Look::new(Some(view), NonZeroU16::new(n));
+            assert_eq!(widest(look(view), 120), 64, "13 words, {view:?}");
+            assert_eq!(widest(wrap(69), 120), 69, "exactly 14, {view:?}");
+            assert_eq!(widest(wrap(68), 120), 64);
+            assert_eq!(widest(wrap(4), 120), 4);
+            assert_eq!(widest(wrap(u16::MAX), 120), 114, "all there is");
+            assert_eq!(widest(look(view), 40), 34, "a narrow terminal");
+        }
+        let slide = |wrap| Look { wrap, ..look(View::Slide) }.width();
+        assert_eq!(slide(NonZeroU16::MIN), MAX_WIDTH, "nothing to wrap");
+    }
+
     #[test]
     fn wrap_breaks_before_overflowing_words() {
         assert_eq!(wrap(&[2, 2, 2], 5), [0..2, 2..3]);
@@ -415,7 +482,7 @@ mod tests {
         let (glide, now) = (&mut Glide::default(), Instant::now());
         for height in [24, 5] {
             let rows = render(20, height, |f| {
-                draw(f, &s, View::Page, glide, now, "en", None)
+                draw(f, &s, look(View::Page), glide, now, "en", None)
             });
             let text = rows.iter().find(|r| r.contains('│'));
             assert!(text.unwrap().contains("ijkl"), "{}", rows.join("\n"));
@@ -428,7 +495,8 @@ mod tests {
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         let (glide, now) = (&mut Glide::default(), Instant::now());
         let cite = Some("Austen, Emma (1815)");
-        let screen = |f: &mut Frame| draw(f, s, view, glide, now, "en", cite);
+        let screen =
+            |f: &mut Frame| draw(f, s, look(view), glide, now, "en", cite);
         terminal.draw(screen).unwrap();
         let cells = &terminal.backend().buffer().content;
         let reversed = ratatui::style::Modifier::REVERSED;
@@ -468,7 +536,7 @@ mod tests {
         let page = |height| {
             let glide = &mut Glide::default();
             render(11, height, |f| {
-                draw(f, &s, View::Page, glide, Instant::now(), "en", None)
+                draw(f, &s, look(View::Page), glide, Instant::now(), "en", None)
             })
         };
         let rows = page(12);
@@ -576,7 +644,7 @@ mod tests {
         now: Instant,
     ) -> Vec<String> {
         let cite = Some("Austen, Emma (1815)");
-        render(40, 15, |f| draw(f, s, view, glide, now, "english", cite))
+        render(40, 15, |f| draw(f, s, look(view), glide, now, "english", cite))
     }
 
     /// The row of the box's top border.
@@ -668,7 +736,7 @@ mod tests {
             let s = session(&words, keys);
             let (glide, now) = (&mut Glide::default(), Instant::now());
             let rows = render(16, height, |f| {
-                draw(f, &s, View::Scroll, glide, now, "en", None)
+                draw(f, &s, look(View::Scroll), glide, now, "en", None)
             });
             boxes(&rows).concat()
         };
@@ -686,7 +754,7 @@ mod tests {
         let shown = |height| {
             let (glide, now) = (&mut Glide::default(), Instant::now());
             let rows = render(12, height, |f| {
-                draw(f, &s, View::Both, glide, now, "en", None)
+                draw(f, &s, look(View::Both), glide, now, "en", None)
             });
             boxes(&rows)
         };
@@ -705,7 +773,7 @@ mod tests {
                     let s = session(&words, &typed[..n]);
                     let (glide, now) = (&mut Glide::default(), Instant::now());
                     let rows = render(24, height, |f| {
-                        draw(f, &s, view, glide, now, "en", Some("Emma"))
+                        draw(f, &s, look(view), glide, now, "en", Some("Emma"))
                     });
                     let border = |r: &String| r.contains(['┌', '└']);
                     rows.iter().map(border).collect::<Vec<_>>()
@@ -724,7 +792,7 @@ mod tests {
         let last = |cite, height| {
             let (glide, now) = (&mut Glide::default(), Instant::now());
             let rows = render(20, height, |f| {
-                draw(f, &s, View::Page, glide, now, "en", Some(cite))
+                draw(f, &s, look(View::Page), glide, now, "en", Some(cite))
             });
             let bottom = rows.iter().position(|r| r.contains('└')).unwrap();
             rows[bottom + 1].clone()
@@ -770,7 +838,15 @@ mod tests {
         let (s, now) = (session(&["ab", "cd"], "x"), Instant::now());
         let title = "x".repeat(60);
         let rows = render(40, 9, |f| {
-            draw(f, &s, View::Slide, &mut Glide::default(), now, &title, None)
+            draw(
+                f,
+                &s,
+                look(View::Slide),
+                &mut Glide::default(),
+                now,
+                &title,
+                None,
+            )
         });
         let header = &rows[top(&rows) - 1];
         assert!(header.ends_with("xx 0/2 · 1 miss "), "{header}");

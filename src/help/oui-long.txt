@@ -69,6 +69,8 @@ HOW IT IS SHOWN AND KEPT
                         both        slide over page
                         scroll      the wrapped line you type, with the one
                                     before it and the one after
+        --wrap        The most characters a line holds in the views that wrap
+                      the text, all but slide: 66 by default.
     -k, --layout      The keyboard heatmaps are drawn on, qwerty or jcuken;
                       told from the words by default, so Russian gets ЙЦУКЕН.
         --theme       The terminal's background, light (default) or dark:
@@ -96,6 +98,7 @@ override it.
     words    = 50               # or time = 60
     layout   = auto             # or qwerty, jcuken
     view     = slide            # or page, both, scroll
+    wrap     = 66               # as --wrap
     theme    = light            # or dark
 
 -------------------------------------------------------------------------------

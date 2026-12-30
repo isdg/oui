@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::IsTerminal;
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::{NonZeroU16, NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -35,6 +35,7 @@ use oui::ui;
 use oui::ui::glide::Glide;
 use oui::ui::reader::{Reading, Scroll};
 use oui::ui::results::{Keys, Page};
+use oui::ui::typing::Look;
 use oui::versus::{self, Past, Versus};
 use oui::words::{self, Mode, ModeParser, Source, Texts};
 
@@ -219,6 +220,10 @@ struct TestArgs {
     /// three wrapped lines that scroll, the one typed in the middle.
     #[arg(short, long, value_enum)]
     view: Option<ui::typing::View>,
+    /// The most characters a line holds in the views that wrap the text,
+    /// all but slide: 66 by default, or as many as the terminal fits.
+    #[arg(long)]
+    wrap: Option<NonZeroU16>,
     /// The terminal's background, light (default) or dark: heatmap tiles
     /// are tinted to stand out from it the worse the key. $OUI_THEME sets
     /// it too, over ~/.ouirc, for a shell that knows the theme.
@@ -656,9 +661,9 @@ impl App {
         let text = self.parked.as_ref().unwrap_or(&self.run);
         match &mut self.screen {
             Screen::Typing(session) => {
-                let view = self.args.view.unwrap_or_default();
+                let look = Look::new(self.args.view, self.args.wrap);
                 let glide = &mut self.glide;
-                ui::typing::draw(frame, session, view, glide, now, &what, cite)
+                ui::typing::draw(frame, session, look, glide, now, &what, cite)
             }
             Screen::Results { reader: Some(scroll), .. } => {
                 let (reading, cite) = (text.feed.reading(), text.feed.cite());
@@ -814,8 +819,9 @@ fn main() -> Result<()> {
         }
         Some(Cmd::Results(args)) => {
             let theme = background(args.theme, &store)?;
-            let view = config(&oui::config::path()?, &store)?.view;
-            results_app::run(&args, theme, view.unwrap_or_default(), store)
+            let config = config(&oui::config::path()?, &store)?;
+            let look = Look::new(config.view, config.wrap);
+            results_app::run(&args, theme, look, store)
         }
         Some(Cmd::Read(args)) => {
             let config = config(&oui::config::path()?, &store)?;
@@ -1015,6 +1021,7 @@ fn merge(cli: &TestArgs, config: &Config) -> TestArgs {
         time,
         layout: cli.layout.or(config.layout),
         view: cli.view.or(config.view),
+        wrap: cli.wrap.or(config.wrap),
         theme: cli.theme.or(config.theme),
         incognito: cli.incognito,
         resume: cli.resume,
@@ -1757,7 +1764,11 @@ mod tests {
         assert_eq!(args.theme, None);
         let dark = oui::config::parse("theme = dark").unwrap();
         assert_eq!(merge(&cli(&[]), &dark).theme, Some(Theme::Dark));
-        let page = oui::config::parse("view = page").unwrap();
+        let page = oui::config::parse("view = page\nwrap = 50").unwrap();
+        let wrap = |args: &[&str]| merge(&cli(args), &page).wrap;
+        assert_eq!(wrap(&["notes.txt"]), NonZeroU16::new(50));
+        assert_eq!(wrap(&["--wrap", "80"]), NonZeroU16::new(80));
+        assert!(Cli::try_parse_from(["oui", "--wrap", "0"]).is_err());
         let view = |args: &[&str]| merge(&cli(args), &page).view;
         assert_eq!(view(&["notes.txt"]), Some(ui::typing::View::Page));
         assert_eq!(view(&["-v", "slide"]), Some(ui::typing::View::Slide));
@@ -1800,6 +1811,7 @@ mod tests {
             "plain    =",
             "accents  =",
             "view     =",
+            "wrap     =",
         ] {
             assert!(help.contains(needle), "help lacks {needle:?}\n{help}");
         }

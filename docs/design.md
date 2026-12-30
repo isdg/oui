@@ -71,6 +71,11 @@ With `--view page` it is the whole text:
   miss in ten keys reads as 90%.
 - The keys are listed until the first one is typed.
 
+Wrapped lines hold 66 characters unless `--wrap` says otherwise, about what
+books are set at: a longer line is easy to lose on the way back to the
+next. The sliding line has no way back, so it takes 100 columns and shows
+as much ahead as it can; over a page it is as wide as the page.
+
 The cursor is on the next character, and on the space once a word is typed
 out.
 

@@ -3,7 +3,7 @@
 
 use std::env;
 use std::fs;
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::{NonZeroU16, NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -26,6 +26,7 @@ pub struct Config {
     /// `None` also for `layout = auto`, which detects it from the words.
     pub layout: Option<Layout>,
     pub view: Option<View>,
+    pub wrap: Option<NonZeroU16>,
     pub theme: Option<Theme>,
 }
 
@@ -91,6 +92,7 @@ fn set(config: &mut Config, key: &str, value: &str) -> Result<()> {
         "layout" if value == "auto" => config.layout = None,
         "layout" => config.layout = Some(choice(value)?),
         "view" => config.view = Some(choice(value)?),
+        "wrap" => config.wrap = Some(number(value)?),
         "theme" => config.theme = Some(choice(value)?),
         _ => bail!("unknown key '{key}'"),
     }
@@ -131,6 +133,7 @@ mod tests {
             words    = 30
             layout   = jcuken
             view     = page
+            wrap     = 50
             theme    = dark
         ";
         let config = parse(text).unwrap();
@@ -142,6 +145,7 @@ mod tests {
         assert_eq!(config.words, NonZeroUsize::new(30));
         assert_eq!(config.layout, Some(Layout::Jcuken));
         assert_eq!(config.view, Some(View::Page));
+        assert_eq!(config.wrap, NonZeroU16::new(50));
         assert_eq!(config.theme, Some(Theme::Dark));
     }
 

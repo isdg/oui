@@ -1,6 +1,6 @@
-//! The typing screen: at the centre the text in one box, a line that slides
-//! past the cursor or the whole of it as in ttyper, with what it is over
-//! the box and where it is from under it.
+//! The typing screen: at the centre the text, as a line that slides past the
+//! cursor, wrapped as in ttyper, or both, with what it is over it and where
+//! it is from under it.
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -19,6 +19,8 @@ use crate::session::Session;
 
 /// Words either side of the cursor the slider lays out.
 const REACH: usize = 20;
+/// Lines shown over and under the one typed in the scrolling view.
+const AROUND: u16 = 1;
 /// Rows of the least box that holds a line of text.
 const BOXED_LINE: u16 = 3;
 
@@ -31,6 +33,11 @@ pub enum View {
     /// The whole text, the cursor moving along it.
     #[value(alias = "plain")]
     Page,
+    /// The sliding line, and the whole text under it.
+    Both,
+    /// The text wrapped, moving up a line at a time: the one typed stays in
+    /// the middle, between the one before it and the one after.
+    Scroll,
 }
 
 /// The screen; `cite` names where the text is from, under it, and
@@ -50,23 +57,23 @@ pub fn draw(
     let room = area.height.saturating_sub(2);
     let cite = cite.filter(|_| room > BOXED_LINE);
     let under = u16::from(cite.is_some());
-    let height = match view {
-        View::Slide => BOXED_LINE,
-        View::Page => text_height(s, area.width, room - under),
-    };
-    let [_, header, band, source, _, footer] = Layout::vertical([
+    let (line, text) = heights(s, view, area.width, room - under);
+    let [_, header, band, page, source, _, footer] = Layout::vertical([
         Fill(1),
         Length(1),
-        Length(height),
+        Length(line),
+        Length(text),
         Length(under),
         Fill(1),
         Length(1),
     ])
     .areas(area);
     draw_header(frame, header, s, now, title);
-    match view {
-        View::Slide => draw_slider(frame, band, s, glide, now),
-        View::Page => draw_text(frame, band, s),
+    if line > 0 {
+        draw_slider(frame, band, s, glide, now);
+    }
+    if text > 0 {
+        draw_text(frame, page, s, view == View::Scroll);
     }
     if let Some(cite) = cite {
         let width = usize::from(source.width.saturating_sub(2));
@@ -77,6 +84,19 @@ pub fn draw(
     if !s.started() {
         let keys = " esc results · tab restart · ctrl-c quit";
         frame.render_widget(Line::from(keys).dim(), footer);
+    }
+}
+
+/// Rows the boxes of the sliding line and of the wrapped text take of the
+/// `room`, 0 for one not shown: the text gives way where both do not fit.
+fn heights(s: &Session, view: View, width: u16, room: u16) -> (u16, u16) {
+    let left = room.saturating_sub(BOXED_LINE);
+    match view {
+        View::Slide => (BOXED_LINE, 0),
+        View::Page => (0, text_height(s, width, room)),
+        View::Both if left < BOXED_LINE => (BOXED_LINE, 0),
+        View::Both => (BOXED_LINE, text_height(s, width, left)),
+        View::Scroll => (0, (BOXED_LINE + 2 * AROUND).min(room)),
     }
 }
 
@@ -188,8 +208,9 @@ fn page_lines(widths: &[usize], max: usize) -> Vec<PageLine> {
     lines.collect()
 }
 
-/// The whole text, wrapped and scrolled only as far as [`first_row`] needs.
-fn draw_text(frame: &mut Frame, area: Rect, s: &Session) {
+/// The whole text, wrapped and scrolled only as far as [`first_row`] needs,
+/// or so that the line typed is `held` in the middle.
+fn draw_text(frame: &mut Frame, area: Rect, s: &Session, held: bool) {
     let block = Block::bordered().padding(Padding::horizontal(1));
     let inner = block.inner(area);
     let widths: Vec<usize> =
@@ -205,7 +226,13 @@ fn draw_text(frame: &mut Frame, area: Rect, s: &Session) {
     };
     let at = lines.iter().position(cursor).unwrap_or(lines.len());
     let height = usize::from(inner.height);
-    let first = first_row(at, lines.len(), height);
+    let (blank, first) = match held {
+        true => {
+            let over = height.saturating_sub(1) / 2;
+            (over.saturating_sub(at), at.saturating_sub(over))
+        }
+        false => (0, first_row(at, lines.len(), height)),
+    };
     let render = |line: &PageLine| {
         let mut spans = Vec::new();
         for i in line.words.clone() {
@@ -220,8 +247,9 @@ fn draw_text(frame: &mut Frame, area: Rect, s: &Session) {
         }
         Line::from(spans)
     };
-    let shown: Vec<Line> =
-        lines.iter().skip(first).take(height).map(render).collect();
+    let blank = std::iter::repeat_n(Line::default(), blank);
+    let shown = blank.chain(lines.iter().skip(first).map(render));
+    let shown: Vec<Line> = shown.take(height).collect();
     frame.render_widget(Paragraph::new(shown).block(block), area);
 }
 
@@ -415,7 +443,7 @@ mod tests {
         for keys in (0..=over.len()).map(|n| &over[..n]) {
             let s = session(&words, keys);
             for (width, height) in [(80, 24), (40, 10), (40, 5), (12, 6)] {
-                for view in [View::Slide, View::Page] {
+                for &view in View::value_variants() {
                     assert!(
                         has_cursor(&s, view, width, height),
                         "{view:?} at {width}x{height} after {keys:?}"
@@ -518,7 +546,7 @@ mod tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(11, 4))
                 .unwrap();
-        terminal.draw(|f| draw_text(f, f.area(), &s)).unwrap();
+        terminal.draw(|f| draw_text(f, f.area(), &s, false)).unwrap();
         let cell = &terminal.backend().buffer()[(8, 1)];
         assert!(cell.modifier.contains(ratatui::style::Modifier::REVERSED));
     }
@@ -615,6 +643,78 @@ mod tests {
             assert_eq!(rows[top + 2], format!("└{}┘", "─".repeat(38)));
             let under = rows[top + 3].trim_start();
             assert_eq!(under, "Austen, Emma (1815) ", "{screen}");
+        }
+    }
+
+    /// The text of each row between borders, by its box.
+    fn boxes(rows: &[String]) -> Vec<Vec<String>> {
+        let mut boxes = Vec::new();
+        for row in rows {
+            if row.contains('┌') {
+                boxes.push(Vec::new());
+            } else if let Some(text) = row.trim().strip_prefix('│') {
+                let text = text.trim_end_matches('│').trim();
+                boxes.last_mut().unwrap().push(text.to_string());
+            }
+        }
+        boxes
+    }
+
+    #[test]
+    fn the_scrolling_view_holds_the_line_typed_in_the_middle() {
+        let words = ["abcd", "efgh", "ijkl", "mnop", "qrst", "uvwx"];
+        let lines = ["abcd efgh", "ijkl mnop", "qrst uvwx"];
+        let shown = |keys, height| {
+            let s = session(&words, keys);
+            let (glide, now) = (&mut Glide::default(), Instant::now());
+            let rows = render(16, height, |f| {
+                draw(f, &s, View::Scroll, glide, now, "en", None)
+            });
+            boxes(&rows).concat()
+        };
+        assert_eq!(shown("", 12), ["", lines[0], lines[1]]);
+        assert_eq!(shown("abcd efgh", 12), ["", lines[0], lines[1]]);
+        assert_eq!(shown("abcd efgh ", 12), lines);
+        let last = "abcd efgh ijkl mnop q";
+        assert_eq!(shown(last, 12), [lines[1], lines[2], ""]);
+        assert_eq!(shown(last, 5), [lines[2]], "where one line fits");
+    }
+
+    #[test]
+    fn both_views_show_the_line_over_the_text() {
+        let s = session(&["ab", "cd", "ef"], "ab c");
+        let shown = |height| {
+            let (glide, now) = (&mut Glide::default(), Instant::now());
+            let rows = render(12, height, |f| {
+                draw(f, &s, View::Both, glide, now, "en", None)
+            });
+            boxes(&rows)
+        };
+        assert_eq!(shown(14), [vec!["ab cd ef"], vec!["ab cd", "ef"]]);
+        assert_eq!(shown(8), [vec!["ab cd ef"], vec!["ab cd"]]);
+        assert_eq!(shown(7), [vec!["ab cd ef"]], "the line comes first");
+    }
+
+    #[test]
+    fn no_view_moves_its_boxes_as_words_are_typed() {
+        let words = ["abcd"; 12];
+        let typed = "abcd abxxxxxxxxxxxxx abcd a abcd abcd";
+        for &view in View::value_variants() {
+            for height in 5..20 {
+                let borders = |n: usize| {
+                    let s = session(&words, &typed[..n]);
+                    let (glide, now) = (&mut Glide::default(), Instant::now());
+                    let rows = render(24, height, |f| {
+                        draw(f, &s, view, glide, now, "en", Some("Emma"))
+                    });
+                    let border = |r: &String| r.contains(['┌', '└']);
+                    rows.iter().map(border).collect::<Vec<_>>()
+                };
+                let still = borders(0);
+                for n in 1..=typed.len() {
+                    assert_eq!(borders(n), still, "{view:?} at {height}");
+                }
+            }
         }
     }
 

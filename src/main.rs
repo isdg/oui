@@ -215,7 +215,8 @@ struct TestArgs {
     #[arg(short = 'k', long, value_enum)]
     layout: Option<Layout>,
     /// How the text to type is shown: a line that slides past the cursor
-    /// (default), or the whole page of it, which `plain` names too.
+    /// (default), the whole page of it, which `plain` names too, both, or
+    /// three wrapped lines that scroll, the one typed in the middle.
     #[arg(short, long, value_enum)]
     view: Option<ui::typing::View>,
     /// The terminal's background, light (default) or dark: heatmap tiles

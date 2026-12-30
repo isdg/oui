@@ -21,7 +21,7 @@ Non-goals: themes, multiplayer.
 
 ## Typing screen
 
-One box at the centre, what is typed over it and where it is from under it:
+The text at the centre, what is typed over it and where it is from under it:
 the eyes are on the box, so nothing is said at the edges of the screen. By
 default the text slides:
 
@@ -53,9 +53,14 @@ With `--view page` it is the whole text:
   be, broken over several. The box is as tall as the text, up to the
   whole screen, and keeps its height as words overflow. A timed text grows,
   so its box has half the screen from the start.
-- The two were shown at once, with a box for the current word between them:
-  the same words three times. Which one to keep is a matter of taste, so it
-  is a setting.
+- **Both** — the line over the page: the eyes on one, the other for what is
+  left. Where both do not fit the line stays. This is what oui showed at
+  first, with a box for the current word between them. The same words two
+  or three times over is more than most need, so it is not the default.
+- **Scroll** — three wrapped lines, the one typed always in the middle, so
+  the eyes move along a line but never down. The text moves up a whole line
+  at a time, as a terminal has no less, and the first and last lines have a
+  blank beside them rather than leaving the middle.
 - **Emphasis** — what is to be typed is what the eyes are on, a few
   characters ahead of the fingers: typed words are dimmed, those to come
   are not, the current one is bold. A wrong word keeps its marks character

@@ -76,9 +76,11 @@ Flags:
     -t, --time        Make it a timed test of this many seconds.
     -v, --view        How the text to type is shown: slide (default), one
                       line gliding past the cursor, which stays at the
-                      centre, or page (or plain), the whole text, wrapped,
-                      with the cursor moving along it. Not --plain, which is
-                      about the words.
+                      centre; page (or plain), the whole text, wrapped,
+                      with the cursor moving along it; both, the line over
+                      the page; or scroll, the wrapped line you type with
+                      the one before it and the one after, moving up a line
+                      at a time. Not --plain, which is about the words.
     -k, --layout      Heatmap layout: qwerty or jcuken (alias йцукен);
                       detected from the words when omitted.
     -i, --incognito   Record the tests flagged incognito: oui stat leaves
@@ -372,7 +374,7 @@ as plcrc; flags override it. Unknown keys are errors.
     accents  = true           # as --accents, for a FILE too
     words    = 50             # or time = 60
     layout   = auto           # or qwerty, jcuken
-    view     = slide          # or page: the whole text
+    view     = slide          # or page, both, scroll
     theme    = light          # or dark: your terminal's background
 
 Your own passages for -m text go in ~/.oui/texts/<language>/*.txt,

@@ -144,7 +144,7 @@ pub(super) fn slide(
 /// line scrolls, and a timed text, which grows, has half the room.
 fn text_height(s: &Session, width: u16, room: u16) -> u16 {
     if s.limit().is_some() {
-        return room.div_ceil(2);
+        return room.div_ceil(2).max(BOXED_LINE).min(room);
     }
     let widths: Vec<usize> =
         s.words().iter().map(|w| width_as_typed(w, None)).collect();
@@ -413,6 +413,15 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_timed_page_has_a_line_however_short_the_screen() {
+        let words = vec!["abcd".to_string(); 60];
+        let timed = Session::new(words, Some(Duration::from_secs(60)));
+        for height in 5..30 {
+            assert!(has_cursor(&timed, View::Page, 80, height), "{height}");
         }
     }
 

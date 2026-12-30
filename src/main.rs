@@ -773,7 +773,7 @@ fn input(key: KeyEvent) -> Option<Input> {
         KeyCode::Char('w' | 'u') if ctrl => Some(Input::DeleteWord),
         KeyCode::Backspace => Some(Input::Backspace),
         KeyCode::Char('h') if ctrl => Some(Input::Backspace),
-        KeyCode::Char(c) if !ctrl => Some(Input::Char(c)),
+        KeyCode::Char(c) if !ctrl && !alt => Some(Input::Char(c)),
         _ => None,
     }
 }
@@ -1440,7 +1440,9 @@ mod tests {
         for c in ['h', 'w', 'u', 'H'] {
             assert_eq!(typed(key(c), none), Some(Input::Char(c)));
         }
-        assert_eq!(typed(key('k'), ctrl), None);
+        for (c, held) in [('k', ctrl), ('d', alt), ('b', alt), ('f', alt)] {
+            assert_eq!(typed(key(c), held), None, "no letter is meant");
+        }
     }
 
     #[test]

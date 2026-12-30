@@ -1,5 +1,5 @@
-//! The typing screen: a header, the sliding line, the input box at the
-//! centre, and the whole text below it as in ttyper.
+//! The typing screen: a header, the sliding line, and the whole text below
+//! it as in ttyper, the two at the centre.
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -32,18 +32,18 @@ pub fn draw(
     use Constraint::{Fill, Length};
 
     let area = frame.area().centered_horizontally(Constraint::Max(MAX_WIDTH));
-    let [header, _, slider, input, text, footer] = Layout::vertical([
+    let room = area.height.saturating_sub(5);
+    let [header, _, slider, text, _, footer] = Layout::vertical([
         Length(1),
         Fill(1),
         Length(3),
-        Length(3),
+        Length(text_height(s, area.width, room)),
         Fill(1),
         Length(1),
     ])
     .areas(area);
     draw_header(frame, header, s, now, title);
     draw_slider(frame, slider, s, glide, now);
-    draw_input(frame, input, s);
     draw_text(frame, text, s, cite);
     let keys = " esc results · tab restart · ctrl-c quit";
     frame.render_widget(Line::from(keys).dim(), footer);
@@ -84,10 +84,8 @@ fn draw_slider(
     let at = glide.follow(cursor, now).saturating_sub(before(from));
     let mut spans = Vec::new();
     for i in from..to {
-        if i > from {
-            spans.push(Span::raw(" "));
-        }
         spans.extend(word(s, i));
+        spans.push(space(s, i));
     }
     slide(frame, area, spans, at);
 }
@@ -108,20 +106,23 @@ pub(super) fn slide(
     frame.render_widget(slider.block(block), area);
 }
 
-fn draw_input(frame: &mut Frame, area: Rect, s: &Session) {
-    let Some(target) = s.words().get(s.current()) else { return };
-    let block = Block::bordered()
-        .title(format!(" {target} "))
-        .padding(Padding::horizontal(1));
-    let inner = block.inner(area);
-    let typed = s.input().chars().count();
-    let mut spans = typed_spans(target, s.input());
-    let ghost: String = target.chars().skip(typed).collect();
-    spans.push(Span::styled(ghost, Style::new().dim()));
-    frame.render_widget(Paragraph::new(Line::from(spans)).block(block), area);
-    let col = u16::try_from(typed).unwrap_or(u16::MAX);
-    let col = col.min(inner.width.saturating_sub(1));
-    frame.set_cursor_position((inner.x + col, inner.y));
+/// Rows the text's box takes: as many as its words, up to half the `room`.
+/// It never changes as they are typed: a word that overflows onto another
+/// line scrolls, and a timed text, which grows, has its box full height.
+fn text_height(s: &Session, width: u16, room: u16) -> u16 {
+    let most = room.div_ceil(2);
+    if s.limit().is_some() {
+        return most;
+    }
+    let widths: Vec<usize> =
+        s.words().iter().map(|w| width_as_typed(w, None)).collect();
+    let rows = wrap(&widths, line_width(width.saturating_sub(4))).len();
+    u16::try_from(rows + 2).unwrap_or(most).min(most)
+}
+
+/// Columns of a line of text, one kept free for the cursor after a word.
+fn line_width(inner: u16) -> usize {
+    usize::from(inner.saturating_sub(1))
 }
 
 /// The whole text, wrapped and scrolled only as far as [`first_row`] needs.
@@ -134,17 +135,15 @@ fn draw_text(frame: &mut Frame, area: Rect, s: &Session, cite: Option<&str>) {
     let inner = block.inner(area);
     let widths: Vec<usize> =
         (0..s.words().len()).map(|i| width(s, i)).collect();
-    let rows = wrap(&widths, usize::from(inner.width));
+    let rows = wrap(&widths, line_width(inner.width));
     let at = rows.iter().position(|r| r.contains(&s.current()));
     let height = usize::from(inner.height);
     let first = first_row(at.unwrap_or(rows.len()), rows.len(), height);
     let render = |row: &Range<usize>| {
         let mut spans = Vec::new();
         for i in row.clone() {
-            if i > row.start {
-                spans.push(Span::raw(" "));
-            }
             spans.extend(word(s, i));
+            spans.push(space(s, i));
         }
         Line::from(spans)
     };
@@ -168,6 +167,14 @@ fn width(s: &Session, i: usize) -> usize {
         Ordering::Greater => None,
     };
     width_as_typed(&s.words()[i], typed)
+}
+
+/// The space after word `i`, under the cursor once the word is typed out.
+fn space(s: &Session, i: usize) -> Span<'static> {
+    let typed = s.input().chars().count();
+    let due = i == s.current() && typed >= s.words()[i].chars().count();
+    let style = Style::new();
+    Span::styled(" ", if due { style.reversed() } else { style })
 }
 
 /// Word `i` coloured by how it was typed; the current one carries a cursor.
@@ -248,6 +255,8 @@ pub(super) fn wrap(widths: &[usize], max: usize) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::session::Input;
     use crate::ui::render;
@@ -326,6 +335,42 @@ mod tests {
         assert_eq!(spans[1].style, Style::new().green());
     }
 
+    #[test]
+    fn the_cursor_is_on_the_space_a_typed_word_is_owed() {
+        let on = |keys, i| {
+            let s = session(&["ab", "cd"], keys);
+            space(&s, i).style == Style::new().reversed()
+        };
+        assert!(!on("a", 0) && on("ab", 0) && on("abx", 0));
+        assert!(!on("ab", 1) && !on("ab ", 0));
+        assert!(on("ab cx", 1), "after the last word too");
+    }
+
+    #[test]
+    fn a_line_leaves_a_column_for_the_cursor() {
+        let s = session(&["abcdef", "ghi"], "abcdef");
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(11, 4))
+                .unwrap();
+        terminal.draw(|f| draw_text(f, f.area(), &s, None)).unwrap();
+        let cell = &terminal.backend().buffer()[(8, 1)];
+        assert!(cell.modifier.contains(ratatui::style::Modifier::REVERSED));
+    }
+
+    #[test]
+    fn the_box_fits_the_text_and_holds_still() {
+        let words = ["abcd"; 10];
+        let height = |s: &Session| text_height(s, 24, 19);
+        assert_eq!(height(&session(&words, "")), 5, "four words a line");
+        let overflown = session(&words, "abcdxxxxxxxxxxxxxxx");
+        assert_eq!(height(&overflown), 5);
+        assert_eq!(height(&session(&["abcd"; 90], "")), 10, "half the room");
+        let words = words.map(str::to_owned).to_vec();
+        let timed = Session::new(words, Some(Duration::from_secs(9)));
+        assert_eq!(height(&timed), 10);
+        assert_eq!(text_height(&timed, 0, 0), 0);
+    }
+
     fn screen(s: &Session, glide: &mut Glide, now: Instant) -> Vec<String> {
         render(40, 16, |f| draw(f, s, glide, now, "english", None))
     }
@@ -362,14 +407,14 @@ mod tests {
     }
 
     #[test]
-    fn screen_shows_header_input_and_text() {
+    fn screen_shows_header_slider_and_text() {
         let s = session(&["ab", "cd", "ef"], "ab c");
         // Not at once, or the rate is wide enough to cover the title.
-        let later = Instant::now() + std::time::Duration::from_secs(60);
+        let later = Instant::now() + Duration::from_secs(60);
         let rows = screen(&s, &mut Glide::default(), later);
         let screen = rows.join("\n");
         assert!(rows[0].starts_with(" oui · english"), "{screen}");
-        assert!(screen.contains("┌ cd "), "input titled with the word");
+        assert_eq!(screen.matches('┌').count(), 2, "{screen}");
         assert!(screen.contains("│ ab cd ef"), "text area");
         assert!(screen.contains("esc results"));
         assert!(!screen.contains("Austen"));

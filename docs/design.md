@@ -21,15 +21,12 @@ Non-goals: themes, multiplayer.
 
 ## Typing screen
 
-Three bands, top to bottom, under a one-line header:
+Two bands at the centre, under a one-line header:
 
 ```
  french · 50 words                                 0:12   64 wpm   97%
 ┌──────────────────────────────────────────────────────────────────────┐
 │               maison est grande et le jardin aussi                   │ slider
-└──────────────────────────────────────────────────────────────────────┘
-┌ grande ──────────────────────────────────────────────────────────────┐
-│ gra▏nde                                                              │ input
 └──────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────┐
 │ la maison est grande et le jardin aussi mais il faut voir avec lui   │ text
@@ -41,13 +38,17 @@ Three bands, top to bottom, under a one-line header:
 - **Slider** — one line that scrolls horizontally so the cursor stays at the
   centre: the words just typed slide off to the left, upcoming ones come in
   from the right.
-- **Input** — the word being typed, centred vertically on screen. Typed
-  characters are coloured by correctness and the rest of the target is ghosted.
 - **Text** — the whole test, word-wrapped as in ttyper, scrolled so the
   current line is always visible. A done word is green when right; a wrong
   one keeps its marks character by character -- hits green, misses red,
   what was never typed dimmed and underlined -- as the results' text does.
-  The current word is bold, the rest dimmed.
+  The current word is bold, the rest dimmed. The box is as tall as the text,
+  up to half the screen, and keeps its height as words overflow. A timed
+  text grows, so its box is full height from the start.
+
+The cursor is on the next character in both, and on the space once a word
+is typed out. A box of its own for the current word, as there was between
+the two, repeated them.
 
 ### Editing rules
 

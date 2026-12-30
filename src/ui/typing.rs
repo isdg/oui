@@ -15,12 +15,12 @@ use ratatui::widgets::{Block, Padding, Paragraph};
 use ratatui::Frame;
 
 use super::glide::Glide;
-use super::{clock, fitted, MAX_WIDTH};
+use super::{clock, fitted};
 use crate::session::Session;
 
-/// Words either side of the cursor the slider lays out.
+/// Words either side of the cursor the slider lays out at least.
 const REACH: usize = 20;
-/// Characters of a wrapped line unless told: a comfortable measure to read.
+/// Characters of a line unless told: a comfortable measure to read.
 const MEASURE: NonZeroU16 = NonZeroU16::new(66).unwrap();
 /// Columns of the text's border and padding.
 const CHROME: u16 = 4;
@@ -45,8 +45,8 @@ pub enum View {
     Scroll,
 }
 
-/// How the typing screen looks: its view, and the most characters a line
-/// holds where the view wraps the text.
+/// How the typing screen looks: its view, and the characters a line of the
+/// text holds at most, which is as wide as the sliding line gets too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
     pub view: View,
@@ -61,12 +61,7 @@ impl Look {
 
     /// Columns the screen takes at most.
     fn width(self) -> u16 {
-        match self.view {
-            View::Slide => MAX_WIDTH,
-            View::Page | View::Both | View::Scroll => {
-                self.wrap.get().saturating_add(CHROME + 1)
-            }
-        }
+        self.wrap.get().saturating_add(CHROME + 1)
     }
 }
 
@@ -177,8 +172,10 @@ fn draw_slider(
     now: Instant,
 ) {
     let cur = s.current();
-    let from = cur.saturating_sub(REACH);
-    let to = (cur + REACH + 1).min(s.words().len());
+    // A word takes two columns or more, and each side is half the width.
+    let reach = REACH.max(usize::from(area.width.div_ceil(4)));
+    let from = cur.saturating_sub(reach);
+    let to = (cur + reach + 1).min(s.words().len());
     let before = |end| (0..end).map(|i| width(s, i) + 1).sum::<usize>();
     let cursor = before(cur) + s.input().chars().count();
     let at = glide.follow(cursor, now).saturating_sub(before(from));
@@ -451,8 +448,37 @@ mod tests {
             assert_eq!(widest(wrap(u16::MAX), 120), 114, "all there is");
             assert_eq!(widest(look(view), 40), 34, "a narrow terminal");
         }
-        let slide = |wrap| Look { wrap, ..look(View::Slide) }.width();
-        assert_eq!(slide(NonZeroU16::MIN), MAX_WIDTH, "nothing to wrap");
+    }
+
+    #[test]
+    fn every_view_is_as_wide_as_a_line_of_text() {
+        let s = session(&["abcd"; 60], "");
+        let width = |look: Look, columns| {
+            let (glide, now) = (&mut Glide::default(), Instant::now());
+            let rows = render(columns, 24, |f| {
+                draw(f, &s, look, glide, now, "en", None)
+            });
+            let border = rows[top(&rows)].trim();
+            border.chars().count()
+        };
+        for &view in View::value_variants() {
+            assert_eq!(width(look(view), 120), 71, "{view:?}");
+            assert_eq!(width(look(view), 50), 50, "{view:?}");
+            let wide = Look::new(Some(view), NonZeroU16::new(95));
+            assert_eq!(width(wide, 120), 100, "{view:?}");
+        }
+    }
+
+    #[test]
+    fn short_words_fill_a_wide_slider() {
+        let typed = "a ".repeat(100);
+        let s = session(&["a"; 200], &typed);
+        let look = Look::new(None, NonZeroU16::new(150));
+        let (glide, now) = (&mut Glide::default(), Instant::now());
+        let rows =
+            render(200, 9, |f| draw(f, &s, look, glide, now, "en", None));
+        let line = &boxes(&rows)[0][0];
+        assert!(line.chars().count() >= 152, "{line}");
     }
 
     #[test]

@@ -220,8 +220,8 @@ struct TestArgs {
     /// three wrapped lines that scroll, the one typed in the middle.
     #[arg(short, long, value_enum)]
     view: Option<ui::typing::View>,
-    /// The most characters a line holds in the views that wrap the text,
-    /// all but slide: 66 by default, or as many as the terminal fits.
+    /// The most characters a line of the text holds, wrapped or sliding: 66
+    /// by default, or as many as the terminal fits.
     #[arg(long)]
     wrap: Option<NonZeroU16>,
     /// The terminal's background, light (default) or dark: heatmap tiles

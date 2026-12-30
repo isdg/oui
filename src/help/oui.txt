@@ -38,7 +38,7 @@ HOW IT IS SHOWN AND KEPT
 
     -v, --view        The text as a line gliding past the cursor, slide
                       (default), as a page, both, or three lines to scroll.
-        --wrap        Characters a line of wrapped text holds (default 66).
+        --wrap        Characters a line of the text holds (default 66).
     -k, --layout      qwerty or jcuken; told from the words by default.
         --theme       light (default) or dark, to match the terminal.
     -i, --incognito   Keep the test out of oui stat.

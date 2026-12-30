@@ -145,6 +145,16 @@ READING THE RESULTS
 
   - WPM counts correctly typed words only; raw counts every key. Accuracy
     counts corrected mistakes too.
+  - Misses give the keys missed, the time they lost -- typing again what
+    you had reached, and hesitating after one -- and the WPM without it,
+    every word being right. It is a ceiling: typing with more care is
+    slower too.
+  - Beside them the test is set against the last 30 like it. Usually is
+    their mean, one standard deviation either way: about two tests in
+    three fall within it, so a test there is as usual, and only one
+    outside gets an arrow. With fewer than five there is no telling, and
+    the arrow is always shown. Today is the mean of the day's tests like
+    it, those oui stat counts, beside that of the seven days before.
   - The plot is WPM over a trailing five-second window, so slowdowns show
     instead of averaging away. Rhythm is the mean gap between clean keys
     and how far the gaps stray from it.
@@ -420,6 +430,7 @@ FILES
     src/geometry.rs     finger, hand and row per key; tallies over them
     src/fingering.rs    the fingers your timing implies
     src/config.rs       ~/.ouirc
+    src/misses.rs       the time a test's misses lost
     src/words.rs        word lists, passages, texts
     src/accents.rs      accents off letters
     src/external.rs     oui external: passages from a markdown archive

@@ -14,12 +14,13 @@ use ratatui::Frame;
 
 use super::{clock, lines, show, MAX_WIDTH};
 use crate::keyboard::{self, Layout, Measure, Theme};
+use crate::misses::Misses;
 use crate::pace::{self, Letter};
 use crate::plot::{self, Around, Averages};
 use crate::practice::Target;
 use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
 use crate::typos::{Typo, Typos};
-use crate::versus::{Past, Versus};
+use crate::versus::{Day, Past, Usual, Versus};
 
 /// Rows of the scale of each band of the pace plot.
 const PACE_ROWS: usize = 4;
@@ -62,6 +63,8 @@ pub struct Page<'a> {
     /// The test's costliest bigrams, costliest first.
     pub spots: &'a [Target],
     pub typos: &'a Typos,
+    /// What its misses cost, if known.
+    pub misses: Option<Misses>,
     /// The test against the recorded ones like it, if any.
     pub versus: Option<&'a Versus>,
     /// The time now, to tell how long ago those were.
@@ -74,8 +77,17 @@ pub struct Page<'a> {
     pub incognito: bool,
     /// It typed a text again: said on the same line.
     pub retry: bool,
+    /// It ran to its end rather than being cut short.
+    pub completed: bool,
     pub notice: Option<&'a str>,
     pub offered: Keys,
+}
+
+impl Page<'_> {
+    /// Whether the stats count the test, and so its day does.
+    fn counted(&self) -> bool {
+        self.completed && !self.incognito && !self.retry
+    }
 }
 
 type Section = Vec<Line<'static>>;
@@ -91,9 +103,9 @@ pub fn draw(frame: &mut Frame, page: &Page) {
         let bands = sections.chunks(per).map(<[Section]>::to_vec);
         bands.filter(|band| band.iter().any(|s| !s.is_empty())).collect()
     };
-    let against = page.versus.map(|v| versus(page.report, v, page.now));
+    let against = page.versus.map(|v| versus(page, v, column));
     let head = bands(vec![
-        lines(summary(page.report)),
+        lines(summary(page.report, page.misses, column)),
         lines(against.unwrap_or_default()),
     ]);
     let tail = bands(vec![
@@ -171,7 +183,24 @@ fn section(title: &str) -> String {
     rule(title, usize::from(RULE))
 }
 
-fn summary(r: &Report) -> Vec<String> {
+/// `line`, or with the words of `short` left out if wider than `width`.
+fn fitted(line: String, width: u16, short: &str) -> String {
+    match line.chars().count() > usize::from(width) {
+        true => line.replace(short, ""),
+        false => line,
+    }
+}
+
+fn summary(r: &Report, misses: Option<Misses>, width: u16) -> Vec<String> {
+    let missed = match (r.keystrokes - r.hits, misses) {
+        (0, _) => "none".to_string(),
+        (n, None) => n.to_string(),
+        (n, Some(Misses { lost, without })) => {
+            let lost = lost.as_secs_f64();
+            format!("{n} · {lost:.1} s lost · {without:.0} WPM without")
+        }
+    };
+    let missed = format!("  Misses       : {missed}");
     let mut out = vec![
         section("Results"),
         format!("  WPM          : {:.0} · raw {:.0}", r.wpm, r.raw_wpm),
@@ -182,6 +211,7 @@ fn summary(r: &Report) -> Vec<String> {
             r.hits,
             r.keystrokes
         ),
+        fitted(missed, width, " WPM"),
         format!("  Time         : {}", clock(r.elapsed)),
         format!("  Words        : {} / {} correct", r.correct_words, r.words),
     ];
@@ -191,30 +221,55 @@ fn summary(r: &Report) -> Vec<String> {
     out
 }
 
-/// This test's speed and accuracy against the recent average of those
-/// like it, then the one before it and the best, with how long ago.
-fn versus(r: &Report, v: &Versus, now: DateTime<FixedOffset>) -> Vec<String> {
-    let delta = |d: f64, digits: usize| match d < 0.0 {
-        true => format!("▼ −{:.digits$}", -d),
-        false => format!("▲ +{d:.digits$}"),
-    };
-    let ago = |p: &Past| p.at.map_or(String::new(), |at| ago(now - at));
-    let (accuracy, mean) = (r.accuracy * 100.0, v.accuracy * 100.0);
-    vec![
+/// This test's speed and accuracy against what is usual of those like it,
+/// and the day so far against the week before; then the one before it and
+/// the best, with how long ago.
+fn versus(page: &Page, v: &Versus, width: u16) -> Vec<String> {
+    let r = page.report;
+    let ago = |p: &Past| p.at.map_or(String::new(), |at| ago(page.now - at));
+    let wpm = against(r.wpm, v.wpm, 0, f64::INFINITY);
+    let accuracy = r.accuracy * 100.0;
+    let accuracy = against(accuracy, v.accuracy.percent(), 1, 100.0);
+    let mut out = vec![
         section(&format!("vs. last {}", v.tests)),
-        format!(
-            "  WPM       {:>5.0}  {}  (avg {:.0})",
-            r.wpm,
-            delta(r.wpm - v.wpm, 0),
-            v.wpm
-        ),
-        format!(
-            "  Accuracy  {accuracy:>5.1}  {}  (avg {mean:.1})",
-            delta(accuracy - mean, 1),
-        ),
+        fitted(format!("  WPM       {wpm}"), width, "usually "),
+        fitted(format!("  Accuracy  {accuracy}"), width, "usually "),
+    ];
+    let day = match page.counted() {
+        true => Some(Day::and(v.today, r.wpm)),
+        false => v.today,
+    };
+    if let Some(Day { tests, wpm }) = day {
+        let s = if tests == 1 { "" } else { "s" };
+        let week = v
+            .week
+            .map_or(String::new(), |week| format!("  (week before {week:.0})"));
+        let day = format!("  Today     {wpm:>5.0}  · {tests} test{s}{week}");
+        out.push(fitted(day, width, " before"));
+    }
+    out.extend([
         format!("  Previous  {:>5.0}  · {}", v.previous.wpm, ago(&v.previous)),
         format!("  Best      {:>5.0}  · {}", v.best.wpm, ago(&v.best)),
-    ]
+    ]);
+    out
+}
+
+/// `value`, and how far it is from `usual`: within its spread that is
+/// noise and said to be as usual. `most` is the most it can be.
+fn against(value: f64, usual: Usual, digits: usize, most: f64) -> String {
+    let Usual { mean, spread } = usual;
+    let off = match value < mean {
+        true => format!("▼ −{:.digits$}", mean - value),
+        false => format!("▲ +{:.digits$}", value - mean),
+    };
+    let Some(spread) = spread else {
+        return format!("{value:>5.digits$}  {off}  (avg {mean:.digits$})");
+    };
+    let within = (value - mean).abs() <= spread;
+    let off = if within { "as usual".to_string() } else { off };
+    let (low, high) = (mean - spread, (mean + spread).min(most));
+    let range = format!("{low:.digits$}–{high:.digits$}");
+    format!("{value:>5.digits$}  {off:<8}  (usually {range})")
 }
 
 /// `since` in its largest whole unit: minutes, hours or days.
@@ -585,7 +640,17 @@ mod tests {
 
     #[test]
     fn summary_aligns_label_value_rows() {
-        let lines = summary(&report());
+        let misses =
+            Misses { lost: Duration::from_millis(4_250), without: 70.4 };
+        let missed =
+            |misses, width| summary(&report(), misses, width)[4].clone();
+        let line = "  Misses       : 10 · 4.2 s lost · 70 WPM without";
+        assert_eq!(missed(Some(misses), 49), line);
+        let short = "  Misses       : 10 · 4.2 s lost · 70 without";
+        assert_eq!(missed(Some(misses), 44), short);
+        assert_eq!(missed(None, 49), "  Misses       : 10");
+        let mut lines = summary(&report(), None, 49);
+        lines.remove(4);
         assert_eq!(lines[1], "  WPM          : 64 · raw 71");
         assert_eq!(lines[2], "  CPM          : 321");
         assert_eq!(lines[3], "  Accuracy     : 96.8%  (301/311 keys)");
@@ -763,38 +828,110 @@ mod tests {
         assert_eq!(last.chars().count(), 20, "{last:?}");
     }
 
-    #[test]
-    fn versus_sets_the_test_against_the_average_previous_and_best() {
-        let at = |s| DateTime::parse_from_rfc3339(s).unwrap();
-        let mut history = Vec::new();
-        for (wpm, when) in [
-            (80.0, "2026-11-12T13:00:00+01:00"),
-            (58.0, "2026-12-14T12:56:00+01:00"),
-        ] {
-            let record = Record {
-                v: 1,
-                at: when.into(),
-                meta: Meta { layout: "qwerty".into(), ..Meta::default() },
-                completed: true,
-                elapsed_ms: 0,
-                wpm,
-                raw_wpm: wpm,
-                accuracy: 0.98,
-                words: Vec::new(),
-                typed: Vec::new(),
-                keys: Vec::new(),
-                flags: Default::default(),
-            };
-            history.push(Past::from(&record));
+    fn blank<'a>(report: &'a Report, typos: &'a Typos) -> Page<'a> {
+        Page {
+            report,
+            letters: &[],
+            spots: &[],
+            typos,
+            misses: None,
+            versus: None,
+            now: DateTime::default(),
+            layout: Layout::Qwerty,
+            theme: Theme::default(),
+            title: "english",
+            incognito: false,
+            retry: false,
+            completed: true,
+            notice: None,
+            offered: Keys::default(),
         }
+    }
+
+    fn past(wpm: f64, when: &str) -> Past {
+        Past::from(&Record {
+            v: 1,
+            at: when.into(),
+            meta: Meta { layout: "qwerty".into(), ..Meta::default() },
+            completed: true,
+            elapsed_ms: 0,
+            wpm,
+            raw_wpm: wpm,
+            accuracy: 0.98,
+            words: Vec::new(),
+            typed: Vec::new(),
+            keys: Vec::new(),
+            flags: Default::default(),
+        })
+    }
+
+    /// The comparison of [`report`], 13:00 on 14 December, with `history`.
+    fn compared(
+        history: &[Past],
+        width: u16,
+        page: fn(Page) -> Page,
+    ) -> Vec<String> {
+        let now = DateTime::parse_from_rfc3339("2026-12-14T13:00:00+01:00");
+        let now = now.unwrap();
         let meta = Meta { layout: "qwerty".into(), ..Meta::default() };
-        let v = crate::versus::versus(&history, &meta, 10).unwrap();
-        let lines = versus(&report(), &v, at("2026-12-14T13:00:00+01:00"));
+        let v = crate::versus::versus(history, &meta, 10, now).unwrap();
+        let (report, typos) = (report(), Typos::default());
+        let shown = Page { now, ..blank(&report, &typos) };
+        versus(&page(shown), &v, width)
+    }
+
+    #[test]
+    fn versus_sets_a_test_against_the_few_before_it() {
+        let history = [
+            past(80.0, "2026-11-12T13:00:00+01:00"),
+            past(58.0, "2026-12-14T12:56:00+01:00"),
+        ];
+        let lines = compared(&history, 49, |page| page);
         assert!(lines[0].starts_with("── vs. last 2 ──"));
         assert_eq!(lines[1], "  WPM          64  ▼ −5  (avg 69)");
         assert_eq!(lines[2], "  Accuracy   96.8  ▼ −1.2  (avg 98.0)");
-        assert_eq!(lines[3], "  Previous     58  · 4 min ago");
-        assert_eq!(lines[4], "  Best         80  · 32 d ago");
+        assert_eq!(lines[3], "  Today        61  · 2 tests");
+        assert_eq!(lines[4], "  Previous     58  · 4 min ago");
+        assert_eq!(lines[5], "  Best         80  · 32 d ago");
+    }
+
+    #[test]
+    fn versus_calls_what_is_within_the_spread_usual() {
+        let on = |day: u32, wpm| {
+            past(wpm, &format!("2026-12-{day:02}T13:00:00+01:00"))
+        };
+        let near = [60.0, 70.0, 60.0, 70.0, 65.0].map(|w| on(12, w));
+        let lines = compared(&near, 49, |page| page);
+        assert_eq!(lines[1], "  WPM          64  as usual  (usually 60–70)");
+        assert_eq!(
+            lines[2], "  Accuracy   96.8  ▼ −1.2    (usually 98.0–98.0)",
+            "each was 98.0"
+        );
+        assert_eq!(lines[3], "  Today        64  · 1 test  (week before 65)");
+        let short = compared(&near, 44, |page| page);
+        assert_eq!(short[2], "  Accuracy   96.8  ▼ −1.2    (98.0–98.0)");
+        let far = [80.0, 82.0, 78.0, 80.0, 80.0].map(|w| on(12, w));
+        let lines = compared(&far, 49, |page| page);
+        assert_eq!(lines[1], "  WPM          64  ▼ −16     (usually 79–81)");
+        let usual = Usual { mean: 99.0, spread: Some(2.0) };
+        let topped = against(98.0, usual, 1, 100.0);
+        assert_eq!(topped, " 98.0  as usual  (usually 97.0–100.0)");
+    }
+
+    #[test]
+    fn a_test_the_stats_leave_out_is_no_part_of_the_day() {
+        let today = [past(80.0, "2026-12-14T09:00:00+01:00")];
+        for left_out in [
+            (|p| Page { incognito: true, ..p }) as fn(Page) -> Page,
+            |p| Page { retry: true, ..p },
+            |p| Page { completed: false, ..p },
+        ] {
+            let lines = compared(&today, 49, left_out);
+            assert_eq!(lines[3], "  Today        80  · 1 test");
+        }
+        let before = [past(80.0, "2026-12-13T09:00:00+01:00")];
+        let lines = compared(&before, 49, |p| Page { retry: true, ..p });
+        assert!(!lines.iter().any(|l| l.contains("Today")), "{lines:?}");
     }
 
     #[test]
@@ -867,19 +1004,11 @@ mod tests {
         let spots = [spot(('q', 'u'), 2, 290, 350)];
         let typos = typed(&["pour"], "pi");
         let page = Page {
-            report: &report,
             letters: &letters,
             spots: &spots,
-            typos: &typos,
-            versus: None,
-            now: DateTime::default(),
-            layout: Layout::Qwerty,
-            theme: Theme::default(),
-            title: "english",
             incognito: offered.incognito == Some(true),
-            retry: false,
-            notice: None,
             offered,
+            ..blank(&report, &typos)
         };
         render(width, height, |f| draw(f, &page))
     }
@@ -919,7 +1048,7 @@ mod tests {
 
     #[test]
     fn sections_sit_two_abreast_under_aligned_rules() {
-        let rows = screen(100, 30, Keys::default());
+        let rows = screen(100, 31, Keys::default());
         let at = |needle: &str| {
             let row = rows.iter().position(|r| r.contains(needle));
             let col = row.and_then(|y| rows[y].find(needle));

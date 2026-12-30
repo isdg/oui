@@ -67,7 +67,8 @@ the two, repeated them.
   WPM          : 64 · raw 71              #  pair  missed  mean     lost
   CPM          : 321                      1  ␣t    0/9     380 ms   1.4 s  ████
   Accuracy     : 96.8%  (301/311 keys)    2  qu    2/4     290 ms   1.1 s  ███
-  Time         : 0:47                     3  ré    0/3     412 ms   0.7 s  ██
+  Misses       : 10 · 4.2 s · 70 WPM …    3  ré    0/3     412 ms   0.7 s  ██
+  Time         : 0:47
   Words        : 48 / 50 correct
   Rhythm       : 163 ms ± 51 ms  (31% variation)
 
@@ -95,6 +96,15 @@ the two, repeated them.
   both fall in one. Raw WPM is a tick, its
   number in place of its row's label. The title names both, once for all
   bands and at no cost in columns to the text.
+- **Misses** are priced by where keys fell, not by the gap after a miss: a
+  gap is lost when its key typed a place the cursor had reached before, so
+  letters deleted with a wrong one and typed again count, and the first key
+  past a miss loses what it took over the test's median clean gap. A test
+  that does not replay has no places, so it lists the count alone.
+- **vs.** sets the test against the last 30 like it. Tests of 25 words
+  stray by 7 or 8 WPM within a day, so a difference from the average is
+  mostly noise: one within a standard deviation is called usual and gets no
+  arrow. The day's mean strays less, and is what to watch.
 - **Weak spots** rank the test's bigrams by practice's cost against the
   test's own baselines, so the screen needs no history; a bigram counts
   once missed or timed twice.
@@ -305,6 +315,7 @@ src/
   geometry.rs  finger, hand and row per key; tallies summed over them
   fingering.rs the fingers really used, inferred from pair timing
   typos.rs     a test's typos: cause and words of each
+  misses.rs    the time a test's misses lost
   ui/          typing and results screens (pure render functions)
   main.rs      CLI, terminal, event loop
   read_app.rs  `oui read`: which text, keys, event loop

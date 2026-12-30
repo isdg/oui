@@ -9,6 +9,7 @@ pub mod fingering;
 pub mod geometry;
 pub mod history;
 pub mod keyboard;
+pub mod misses;
 pub mod ngrams;
 pub mod pace;
 pub mod plot;

@@ -22,6 +22,7 @@ use oui::external;
 use oui::extras::{Decorator, Extra};
 use oui::history::{Flags, Meta, Record, Store, INCOGNITO, RETRY};
 use oui::keyboard::{Layout, Theme};
+use oui::misses::Misses;
 use oui::ngrams::Ngrams;
 use oui::pace;
 use oui::practice::{self, Target};
@@ -52,8 +53,8 @@ const DEFAULT_WORDS: usize = 50;
 const BATCH: usize = 100;
 /// Redraw interval, which keeps the clock of a timed test moving.
 const FRAME: Duration = Duration::from_millis(100);
-/// Recent tests a finished one is compared with.
-const VERSUS: usize = 10;
+/// Recent tests that tell what is usual of a finished one.
+const VERSUS: usize = 30;
 /// Words a practice test draws from, the richest in costly bigrams.
 const PRACTICE: usize = 150;
 /// Targets a practice test names in its title, costliest first.
@@ -677,6 +678,7 @@ impl App {
                     letters: &letters,
                     spots,
                     typos,
+                    misses: Misses::new(session, report.elapsed),
                     versus: versus.as_deref(),
                     now: chrono::Local::now().fixed_offset(),
                     layout: self.run.layout,
@@ -684,6 +686,7 @@ impl App {
                     title: &title,
                     incognito,
                     retry: self.retrying,
+                    completed: session.completed(),
                     notice: self.notice.as_deref(),
                     offered,
                 };
@@ -705,7 +708,8 @@ fn compare(
         let records = store.load().map(|h| h.records).unwrap_or_default();
         records.iter().map(Past::from).collect()
     });
-    versus::versus(past, meta, VERSUS)
+    let now = chrono::Local::now().fixed_offset();
+    versus::versus(past, meta, VERSUS, now)
 }
 
 /// Records a finished session with `flags`, unless nothing was typed; the

@@ -14,6 +14,7 @@ use anyhow::{Context, Result};
 
 use oui::history::{Flags, Meta, Record, Replay, Store, INCOGNITO, RETRY};
 use oui::keyboard::{Layout, Theme};
+use oui::misses::Misses;
 use oui::pace::{self, Letter};
 use oui::practice::{self, Target};
 use oui::session::Session;
@@ -132,6 +133,7 @@ struct Opened {
     letters: Vec<Letter>,
     spots: Vec<Target>,
     typos: Typos,
+    misses: Option<Misses>,
     versus: Option<Versus>,
     /// When the test ended, for how long before it others were.
     at: DateTime<FixedOffset>,
@@ -148,7 +150,8 @@ impl Opened {
         let (meta, report) = (&record.meta, record.report());
         let layout = Layout::from_str(&meta.layout, false)
             .unwrap_or_else(|_| Layout::detect(&record.words));
-        let at = DateTime::parse_from_rfc3339(&record.at);
+        let at = DateTime::parse_from_rfc3339(&record.at)
+            .unwrap_or_else(|_| chrono::Local::now().fixed_offset());
         let mut title = format!("{} · {}", meta.name(), when(record));
         if let Some(cite) = &meta.cite {
             title = format!("{title} · {cite}");
@@ -157,8 +160,9 @@ impl Opened {
             letters: pace::letters(&session),
             spots: practice::spots(session.log(), &report),
             typos: Typos::new(&session, layout),
-            versus: versus::versus(before, &record.typed_as(), VERSUS),
-            at: at.unwrap_or_else(|_| chrono::Local::now().fixed_offset()),
+            misses: Misses::new(&session, report.elapsed),
+            versus: versus::versus(before, &record.typed_as(), VERSUS, at),
+            at,
             layout,
             title,
             review: None,
@@ -429,6 +433,7 @@ impl App {
             letters: &opened.letters,
             spots: &opened.spots,
             typos: &opened.typos,
+            misses: opened.misses,
             versus: opened.versus.as_ref(),
             now: opened.at,
             layout: opened.layout,
@@ -436,6 +441,7 @@ impl App {
             title: &opened.title,
             incognito,
             retry: record.retry(),
+            completed: record.completed,
             notice,
             offered: Keys {
                 past: true,

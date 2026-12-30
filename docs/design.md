@@ -65,10 +65,9 @@ the two, repeated them.
 ```
 ── Results ─────────────────────────    ── Weak spots — time lost ───────
   WPM          : 64 · raw 71              #  pair  missed  mean     lost
-  CPM          : 321                      1  ␣t    0/9     380 ms   1.4 s  ████
-  Accuracy     : 96.8%  (301/311 keys)    2  qu    2/4     290 ms   1.1 s  ███
-  Misses       : 10 · 4.2 s · 70 WPM …    3  ré    0/3     412 ms   0.7 s  ██
-  Time         : 0:47
+  Accuracy     : 96.8%  (301/311 keys)    1  ␣t    0/9     380 ms   1.4 s  ████
+  Misses       : 10 · 4.2 s · 70 WPM …    2  qu    2/4     290 ms   1.1 s  ███
+  Time         : 0:47                     3  ré    0/3     412 ms   0.7 s  ██
   Words        : 48 / 50 correct
   Rhythm       : 163 ms ± 51 ms  (31% variation)
 

@@ -18,7 +18,7 @@ use crate::misses::Misses;
 use crate::pace::{self, Letter};
 use crate::plot::{self, Around, Averages};
 use crate::practice::Target;
-use crate::stats::{Report, Rhythm, CHARS_PER_WORD};
+use crate::stats::{Report, Rhythm};
 use crate::typos::{Typo, Typos};
 use crate::versus::{Day, Past, Usual, Versus};
 
@@ -207,7 +207,6 @@ fn summary(r: &Report, misses: Option<Misses>, width: u16) -> Vec<String> {
     let mut out = vec![
         section("Results"),
         format!("  WPM          : {:.0} · raw {:.0}", r.wpm, r.raw_wpm),
-        format!("  CPM          : {:.0}", r.wpm * CHARS_PER_WORD),
         format!(
             "  Accuracy     : {:.1}%  ({}/{} keys)",
             r.accuracy * 100.0,
@@ -646,7 +645,7 @@ mod tests {
         let misses =
             Misses { lost: Duration::from_millis(4_250), without: 70.4 };
         let missed =
-            |misses, width| summary(&report(), misses, width)[4].clone();
+            |misses, width| summary(&report(), misses, width)[3].clone();
         let line = "  Misses       : 10 · 4.2 s lost · 70 WPM without";
         assert_eq!(missed(Some(misses), 49), line);
         let short = "  Misses       : 10 · 4.2 s lost · 70 without";
@@ -657,13 +656,12 @@ mod tests {
         assert!(missed(Some(most), 44).chars().count() <= 44);
         assert_eq!(missed(None, 49), "  Misses       : 10");
         let mut lines = summary(&report(), None, 49);
-        lines.remove(4);
+        lines.remove(3);
         assert_eq!(lines[1], "  WPM          : 64 · raw 71");
-        assert_eq!(lines[2], "  CPM          : 321");
-        assert_eq!(lines[3], "  Accuracy     : 96.8%  (301/311 keys)");
-        assert_eq!(lines[4], "  Time         : 0:47");
-        assert_eq!(lines[5], "  Words        : 48 / 50 correct");
-        assert_eq!(lines.len(), 6, "no rhythm without timed keys");
+        assert_eq!(lines[2], "  Accuracy     : 96.8%  (301/311 keys)");
+        assert_eq!(lines[3], "  Time         : 0:47");
+        assert_eq!(lines[4], "  Words        : 48 / 50 correct");
+        assert_eq!(lines.len(), 5, "no rhythm without timed keys");
     }
 
     #[test]
@@ -1055,7 +1053,7 @@ mod tests {
 
     #[test]
     fn sections_sit_two_abreast_under_aligned_rules() {
-        let rows = screen(100, 31, Keys::default());
+        let rows = screen(100, 30, Keys::default());
         let at = |needle: &str| {
             let row = rows.iter().position(|r| r.contains(needle));
             let col = row.and_then(|y| rows[y].find(needle));

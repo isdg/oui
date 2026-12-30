@@ -264,10 +264,27 @@ fn emphasis(text: &str) -> String {
     kept.map(|(_, &c)| restore(c)).collect()
 }
 
+/// What the C1 controls stand for in HTML, where a feed that writes `&#146;`
+/// for an apostrophe means Windows-1252; a space where it has nothing.
+const WINDOWS_1252: [char; 32] = [
+    '€', ' ', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', ' ', 'Ž',
+    ' ', ' ', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', ' ',
+    'ž', 'Ÿ',
+];
+
+/// Text with the HTML entities known resolved, as a browser does.
+fn decoded(text: &str) -> String {
+    let resolve = |c: char| match c {
+        '\u{80}'..='\u{9f}' => WINDOWS_1252[c as usize - 0x80],
+        c => c,
+    };
+    decode_html_entities(text).chars().map(resolve).collect()
+}
+
 /// Text with HTML entities resolved; `None` if one is left unknown.
 fn entities(text: &str) -> Option<String> {
     let known = |part: &str| {
-        let part = decode_html_entities(part).into_owned();
+        let part = decoded(part);
         let unknown = part.match_indices('&').any(|(i, _)| {
             let rest = &part[i + 1..];
             let name = rest
@@ -282,11 +299,22 @@ fn entities(text: &str) -> Option<String> {
 }
 
 /// A title as its feed escapes it for HTML, on one line of plain text and
-/// without control characters, which a terminal would obey.
+/// without the characters a terminal would obey: controls, and the marks
+/// that reorder text around them.
 fn unescaped(title: &str) -> String {
-    let title = decode_html_entities(title);
+    let title = decoded(title);
     let words = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    words.chars().filter(|c| !c.is_control()).collect()
+    let reorders = |c| {
+        matches!(
+            c,
+            '\u{61c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+    };
+    words.chars().filter(|&c| !c.is_control() && !reorders(c)).collect()
 }
 
 /// Tells which bundled language a passage is in by its common words.
@@ -631,6 +659,8 @@ mod tests {
             super::article(escaped).unwrap().0.title,
             "What’s a Spec? B&H – <3 &bogus; [31m"
         );
+        assert_eq!(unescaped("What&#146;s &#x93;up&#148;"), "What’s “up”");
+        assert_eq!(unescaped("a&#x202e;b&#8207;c &#x1F600;"), "abc 😀");
         let link = "---\nfeed: f\ntitle: https://x/y.pdf\nguid: g\n---\n";
         assert_eq!(super::article(link).unwrap().0.cite(), "[[f]]");
         let bare = "---\nurl: u\n---\n";
@@ -670,7 +700,7 @@ See https://example.com or <b>bold</b>.
 
 Fish &amp; chips&nbsp;now.
 
-It&#8217;s so&hellip; or &amp;lt; is.
+It&#8217;s so&hellip; isn&#146;t it or &amp;lt; is.
 
 Some &unknown; entity.
 
@@ -689,7 +719,7 @@ An \\*escaped\\* [ref][1] link.";
                 "One very good line_here, and its next one in snake_case.",
                 "Read more",
                 "Fish & chips now.",
-                "It’s so… or &lt; is.",
+                "It’s so… isn’t it or &lt; is.",
                 "It costs $5, or US$ 6.",
                 "An *escaped* ref link.",
             ]

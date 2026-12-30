@@ -18,6 +18,8 @@ use crate::session::Session;
 
 /// Words either side of the cursor the slider lays out.
 const REACH: usize = 20;
+/// Rows of the least box that holds a line of text.
+const BOXED_LINE: u16 = 3;
 
 /// How the text to type is shown.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,7 +47,7 @@ pub fn draw(
 
     let area = frame.area().centered_horizontally(Constraint::Max(MAX_WIDTH));
     let height = match view {
-        View::Slide => 3,
+        View::Slide => BOXED_LINE,
         View::Page => text_height(s, area.width, area.height.saturating_sub(2)),
     };
     let [header, _, band, _, footer] = Layout::vertical([
@@ -146,13 +148,35 @@ fn text_height(s: &Session, width: u16, room: u16) -> u16 {
     }
     let widths: Vec<usize> =
         s.words().iter().map(|w| width_as_typed(w, None)).collect();
-    let rows = wrap(&widths, line_width(width.saturating_sub(4))).len();
-    u16::try_from(rows + 2).unwrap_or(room).min(room)
+    let max = line_width(width.saturating_sub(4));
+    let lines = page_lines(&widths, max).len();
+    u16::try_from(lines + 2).unwrap_or(room).min(room)
 }
 
 /// Columns of a line of text, one kept free for the cursor after a word.
 fn line_width(inner: u16) -> usize {
-    usize::from(inner.saturating_sub(1))
+    usize::from(inner.saturating_sub(1)).max(1)
+}
+
+/// A line of the page: whole words, or a part of one too wide for a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PageLine {
+    words: Range<usize>,
+    /// Which stretch of `max` characters, of a word broken over lines.
+    part: Option<usize>,
+}
+
+/// The lines words of `widths` take, none wider than `max`.
+fn page_lines(widths: &[usize], max: usize) -> Vec<PageLine> {
+    let lines = wrap(widths, max).into_iter().flat_map(|words| {
+        let parts = widths[words.start].div_ceil(max);
+        let broken = parts > 1;
+        (0..if broken { parts } else { 1 }).map(move |part| PageLine {
+            words: words.clone(),
+            part: broken.then_some(part),
+        })
+    });
+    lines.collect()
 }
 
 /// The whole text, wrapped and scrolled only as far as [`first_row`] needs.
@@ -162,21 +186,48 @@ fn draw_text(frame: &mut Frame, area: Rect, s: &Session, cite: Option<&str>) {
     let inner = block.inner(area);
     let widths: Vec<usize> =
         (0..s.words().len()).map(|i| width(s, i)).collect();
-    let rows = wrap(&widths, line_width(inner.width));
-    let at = rows.iter().position(|r| r.contains(&s.current()));
+    let max = line_width(inner.width);
+    let lines = page_lines(&widths, max);
+    let cursor = |line: &PageLine| {
+        let within = |part| {
+            let last = widths[s.current()].saturating_sub(1);
+            s.input().chars().count().min(last) / max == part
+        };
+        line.words.contains(&s.current()) && line.part.is_none_or(within)
+    };
+    let at = lines.iter().position(cursor).unwrap_or(lines.len());
     let height = usize::from(inner.height);
-    let first = first_row(at.unwrap_or(rows.len()), rows.len(), height);
-    let render = |row: &Range<usize>| {
+    let first = first_row(at, lines.len(), height);
+    let render = |line: &PageLine| {
         let mut spans = Vec::new();
-        for i in row.clone() {
-            spans.extend(word(s, i));
-            spans.push(space(s, i));
+        for i in line.words.clone() {
+            let word = word(s, i);
+            match line.part {
+                Some(part) => spans.extend(stretch(word, part * max, max)),
+                None => spans.extend(word),
+            }
+            if line.part.is_none_or(|part| (part + 1) * max >= widths[i]) {
+                spans.push(space(s, i));
+            }
         }
         Line::from(spans)
     };
-    let lines: Vec<Line> =
-        rows.iter().skip(first).take(height).map(render).collect();
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    let shown: Vec<Line> =
+        lines.iter().skip(first).take(height).map(render).collect();
+    frame.render_widget(Paragraph::new(shown).block(block), area);
+}
+
+/// The `len` characters of `spans` from character `from`.
+fn stretch(
+    spans: Vec<Span<'static>>,
+    from: usize,
+    len: usize,
+) -> Vec<Span<'static>> {
+    let chars = spans.iter().flat_map(|span| {
+        let style = span.style;
+        span.content.chars().map(move |c| Span::styled(c.to_string(), style))
+    });
+    chars.skip(from).take(len).collect()
 }
 
 /// The top line to show: the first while the text fits, else the one above
@@ -333,6 +384,52 @@ mod tests {
             let text = rows.iter().find(|r| r.contains('│'));
             assert!(text.unwrap().contains("ijkl"), "{}", rows.join("\n"));
         }
+    }
+
+    /// Whether a cell of the screen is under the cursor.
+    fn has_cursor(s: &Session, view: View, width: u16, height: u16) -> bool {
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let (glide, now) = (&mut Glide::default(), Instant::now());
+        let screen = |f: &mut Frame| draw(f, s, view, glide, now, "en", None);
+        terminal.draw(screen).unwrap();
+        let cells = &terminal.backend().buffer().content;
+        let reversed = ratatui::style::Modifier::REVERSED;
+        cells.iter().any(|c| c.modifier.contains(reversed))
+    }
+
+    #[test]
+    fn the_cursor_never_leaves_the_screen() {
+        let long = "x".repeat(70);
+        let words = ["see", &long, "for", "more", "now"];
+        let over = format!("see {long} for{} mo", "y".repeat(80));
+        for keys in (0..=over.len()).map(|n| &over[..n]) {
+            let s = session(&words, keys);
+            for (width, height) in [(80, 24), (40, 10), (40, 5), (12, 6)] {
+                for view in [View::Slide, View::Page] {
+                    assert!(
+                        has_cursor(&s, view, width, height),
+                        "{view:?} at {width}x{height} after {keys:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_wider_than_the_page_is_broken_over_lines() {
+        let s = session(&["ab", "cdefghijklmno", "pq"], "");
+        let page = |height| {
+            let glide = &mut Glide::default();
+            render(11, height, |f| {
+                draw(f, &s, View::Page, glide, Instant::now(), "en", None)
+            })
+        };
+        let rows = page(12);
+        let text = rows.iter().filter(|r| r.contains('│'));
+        let text: Vec<&str> =
+            text.map(|r| r.trim_matches(['│', ' '])).collect();
+        assert_eq!(text, ["ab", "cdefgh", "ijklmn", "o", "pq"]);
     }
 
     #[test]

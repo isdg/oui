@@ -45,7 +45,8 @@ With `--view page` it is the whole text:
   from the right. The eyes stay in one place, but nothing shows how much is
   left, so the header does.
 - **Page** — the whole test, word-wrapped as in ttyper, scrolled so the
-  current line is always visible. The box is as tall as the text, up to the
+  current line is always visible, a word wider than a line, as a URL can
+  be, broken over several. The box is as tall as the text, up to the
   whole screen, and keeps its height as words overflow. A timed text grows,
   so its box has half the screen from the start.
 - The two were shown at once, with a box for the current word between them:

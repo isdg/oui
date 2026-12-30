@@ -340,7 +340,7 @@ to the one above it; r types its text again, o shows it, i flags the test
 incognito, esc goes back to the list and q quits. A retry is a test of its
 own, opened as it ends at the top of the list; of a test stopped or timed only
 the words it got to are known, so those are what it types. It is compared with
-the ten tests before it, not with later ones. Backspaces are not recorded, so
+the 30 tests before it, not with later ones. Backspaces are not recorded, so
 where keys fell is worked out from the rest: now and then a typo's word shows
 a wrong key more or less than you typed.
 

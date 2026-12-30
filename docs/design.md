@@ -21,13 +21,16 @@ Non-goals: themes, multiplayer.
 
 ## Typing screen
 
-One band at the centre, under a one-line header. By default it slides:
+One box at the centre, what is typed over it and where it is from under it:
+the eyes are on the box, so nothing is said at the edges of the screen. By
+default the text slides:
 
 ```
  oui · french text                                        6/50 · 1 miss
 ┌──────────────────────────────────────────────────────────────────────┐
 │               maison est grande et le jardin aussi                   │
-└──────────────────────────────────────────── Proust, Swann (1913) ────┘
+└──────────────────────────────────────────────────────────────────────┘
+                                                   Proust, Swann (1913)
 ```
 
 With `--view page` it is the whole text:
@@ -37,7 +40,8 @@ With `--view page` it is the whole text:
 ┌──────────────────────────────────────────────────────────────────────┐
 │ la maison est grande et le jardin aussi mais il faut voir avec lui   │
 │ si nous pouvons venir demain chez votre père                         │
-└──────────────────────────────────────────── Proust, Swann (1913) ────┘
+└──────────────────────────────────────────────────────────────────────┘
+                                                   Proust, Swann (1913)
 ```
 
 - **Slide** — one line that scrolls horizontally so the cursor stays at the

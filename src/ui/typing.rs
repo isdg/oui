@@ -1,5 +1,6 @@
-//! The typing screen: a header and, at the centre, the text in one band: a
-//! line that slides past the cursor, or the whole of it as in ttyper.
+//! The typing screen: at the centre the text in one box, a line that slides
+//! past the cursor or the whole of it as in ttyper, with what it is over
+//! the box and where it is from under it.
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -13,7 +14,7 @@ use ratatui::widgets::{Block, Padding, Paragraph};
 use ratatui::Frame;
 
 use super::glide::Glide;
-use super::{cited, clock, MAX_WIDTH};
+use super::{clock, fitted, MAX_WIDTH};
 use crate::session::Session;
 
 /// Words either side of the cursor the slider lays out.
@@ -46,22 +47,32 @@ pub fn draw(
     use Constraint::{Fill, Length};
 
     let area = frame.area().centered_horizontally(Constraint::Max(MAX_WIDTH));
+    let room = area.height.saturating_sub(2);
+    let cite = cite.filter(|_| room > BOXED_LINE);
+    let under = u16::from(cite.is_some());
     let height = match view {
         View::Slide => BOXED_LINE,
-        View::Page => text_height(s, area.width, area.height.saturating_sub(2)),
+        View::Page => text_height(s, area.width, room - under),
     };
-    let [header, _, band, _, footer] = Layout::vertical([
-        Length(1),
+    let [_, header, band, source, _, footer] = Layout::vertical([
         Fill(1),
+        Length(1),
         Length(height),
+        Length(under),
         Fill(1),
         Length(1),
     ])
     .areas(area);
     draw_header(frame, header, s, now, title);
     match view {
-        View::Slide => draw_slider(frame, band, s, glide, now, cite),
-        View::Page => draw_text(frame, band, s, cite),
+        View::Slide => draw_slider(frame, band, s, glide, now),
+        View::Page => draw_text(frame, band, s),
+    }
+    if let Some(cite) = cite {
+        let width = usize::from(source.width.saturating_sub(2));
+        let cite = format!("{} ", fitted(cite, width).trim_end());
+        let cite = Line::from(cite).italic().right_aligned();
+        frame.render_widget(cite, source);
     }
     if !s.started() {
         let keys = " esc results · tab restart · ctrl-c quit";
@@ -106,7 +117,6 @@ fn draw_slider(
     s: &Session,
     glide: &mut Glide,
     now: Instant,
-    cite: Option<&str>,
 ) {
     let cur = s.current();
     let from = cur.saturating_sub(REACH);
@@ -119,19 +129,18 @@ fn draw_slider(
         spans.extend(word(s, i));
         spans.push(space(s, i));
     }
-    slide(frame, area, spans, at, cite);
+    slide(frame, area, spans, at);
 }
 
 /// A line in a bordered stripe, slid so that its character `at` sits at
-/// the centre, and where it is from under it.
+/// the centre.
 pub(super) fn slide(
     frame: &mut Frame,
     area: Rect,
     mut line: Vec<Span<'static>>,
     at: usize,
-    cite: Option<&str>,
 ) {
-    let block = cited(Block::bordered(), cite);
+    let block = Block::bordered();
     let half = usize::from(block.inner(area).width / 2);
     line.insert(0, Span::raw(" ".repeat(half)));
     let scroll = u16::try_from(at).unwrap_or(u16::MAX);
@@ -180,9 +189,8 @@ fn page_lines(widths: &[usize], max: usize) -> Vec<PageLine> {
 }
 
 /// The whole text, wrapped and scrolled only as far as [`first_row`] needs.
-fn draw_text(frame: &mut Frame, area: Rect, s: &Session, cite: Option<&str>) {
+fn draw_text(frame: &mut Frame, area: Rect, s: &Session) {
     let block = Block::bordered().padding(Padding::horizontal(1));
-    let block = cited(block, cite);
     let inner = block.inner(area);
     let widths: Vec<usize> =
         (0..s.words().len()).map(|i| width(s, i)).collect();
@@ -391,7 +399,8 @@ mod tests {
         let backend = ratatui::backend::TestBackend::new(width, height);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         let (glide, now) = (&mut Glide::default(), Instant::now());
-        let screen = |f: &mut Frame| draw(f, s, view, glide, now, "en", None);
+        let cite = Some("Austen, Emma (1815)");
+        let screen = |f: &mut Frame| draw(f, s, view, glide, now, "en", cite);
         terminal.draw(screen).unwrap();
         let cells = &terminal.backend().buffer().content;
         let reversed = ratatui::style::Modifier::REVERSED;
@@ -509,7 +518,7 @@ mod tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(11, 4))
                 .unwrap();
-        terminal.draw(|f| draw_text(f, f.area(), &s, None)).unwrap();
+        terminal.draw(|f| draw_text(f, f.area(), &s)).unwrap();
         let cell = &terminal.backend().buffer()[(8, 1)];
         assert!(cell.modifier.contains(ratatui::style::Modifier::REVERSED));
     }
@@ -542,16 +551,22 @@ mod tests {
         render(40, 15, |f| draw(f, s, view, glide, now, "english", cite))
     }
 
+    /// The row of the box's top border.
+    fn top(rows: &[String]) -> usize {
+        rows.iter().position(|r| r.contains('┌')).unwrap()
+    }
+
     /// The character at the centre of the slider.
     fn centre(s: &Session, glide: &mut Glide, now: Instant) -> Option<char> {
-        screen(s, glide, now)[7].chars().nth(20)
+        let rows = screen(s, glide, now);
+        rows[top(&rows) + 1].chars().nth(20)
     }
 
     #[test]
     fn slider_centres_the_cursor() {
         let s = session(&["ab", "cd", "ef"], "ab ");
-        let rows = screen(&s, &mut Glide::default(), Instant::now());
-        assert_eq!(rows[7].chars().nth(20), Some('c'), "{}", rows.join("\n"));
+        let at = centre(&s, &mut Glide::default(), Instant::now());
+        assert_eq!(at, Some('c'));
     }
 
     #[test]
@@ -580,14 +595,44 @@ mod tests {
             let glide = &mut Glide::default();
             let rows = shown(&s, view, glide, Instant::now());
             let screen = rows.join("\n");
-            assert!(rows[0].starts_with(" oui · english"), "{screen}");
             assert_eq!(screen.matches('┌').count(), 1, "{screen}");
             assert_eq!(screen.matches("ab cd ef").count(), 1, "{screen}");
             let page = screen.contains("│ ab cd ef");
             assert_eq!(page, view == View::Page, "{screen}");
-            let bottom = rows.iter().find(|r| r.contains('└')).unwrap();
-            assert!(bottom.ends_with("─ Austen, Emma (1815) ┘"), "{bottom}");
         }
+    }
+
+    #[test]
+    fn the_names_are_next_to_the_box_at_the_centre() {
+        let s = session(&["ab", "cd", "ef"], "ab c");
+        for view in [View::Slide, View::Page] {
+            let glide = &mut Glide::default();
+            let rows = shown(&s, view, glide, Instant::now());
+            let screen = rows.join("\n");
+            let top = top(&rows);
+            assert_eq!(top, 6, "{screen}");
+            assert!(rows[top - 1].starts_with(" oui · english"), "{screen}");
+            assert_eq!(rows[top + 2], format!("└{}┘", "─".repeat(38)));
+            let under = rows[top + 3].trim_start();
+            assert_eq!(under, "Austen, Emma (1815) ", "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_source_is_cut_at_its_end_and_goes_when_there_is_no_room() {
+        let s = session(&["ab"], "");
+        let last = |cite, height| {
+            let (glide, now) = (&mut Glide::default(), Instant::now());
+            let rows = render(20, height, |f| {
+                draw(f, &s, View::Page, glide, now, "en", Some(cite))
+            });
+            let bottom = rows.iter().position(|r| r.contains('└')).unwrap();
+            rows[bottom + 1].clone()
+        };
+        let long = "Proust, Du côté de chez Swann (1913)";
+        assert_eq!(last(long, 9), " Proust, Du côté d… ");
+        assert_eq!(last("Emma", 6), "               Emma ");
+        assert!(last("Emma", 5).starts_with(" esc"), "the box comes first");
     }
 
     #[test]
@@ -603,7 +648,8 @@ mod tests {
     #[test]
     fn the_header_tells_how_far_and_what_was_missed() {
         let header = |s: &Session, now| {
-            screen(s, &mut Glide::default(), now)[0].trim_end().to_string()
+            let rows = screen(s, &mut Glide::default(), now);
+            rows[top(&rows) - 1].trim_end().to_string()
         };
         let now = Instant::now();
         let words = ["ab", "cd", "ef"];
@@ -626,7 +672,8 @@ mod tests {
         let rows = render(40, 9, |f| {
             draw(f, &s, View::Slide, &mut Glide::default(), now, &title, None)
         });
-        assert!(rows[0].ends_with("xx 0/2 · 1 miss "), "{}", rows[0]);
+        let header = &rows[top(&rows) - 1];
+        assert!(header.ends_with("xx 0/2 · 1 miss "), "{header}");
     }
 
     #[test]

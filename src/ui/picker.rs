@@ -7,7 +7,7 @@ use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 use ratatui::Frame;
 
-use super::{clock, MAX_WIDTH};
+use super::{clock, fitted, MAX_WIDTH};
 use crate::history::Record;
 
 /// Columns of what kind of test a row was: "english text plain" fits.
@@ -138,20 +138,6 @@ fn text(test: &Record) -> String {
         Some(cite) => cite.clone(),
         None => test.words[..test.words.len().min(START)].join(" "),
     }
-}
-
-/// `text` in `width` columns: cut with an ellipsis or padded.
-fn fitted(text: &str, width: usize) -> String {
-    let columns = |s: &str| Span::raw(s).width();
-    let mut out = text.to_string();
-    if columns(&out) > width {
-        while columns(&out) + 1 > width && out.pop().is_some() {}
-        if width > 0 {
-            out.push('…');
-        }
-    }
-    let pad = width.saturating_sub(columns(&out));
-    out + &" ".repeat(pad)
 }
 
 #[cfg(test)]

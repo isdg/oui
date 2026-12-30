@@ -107,10 +107,10 @@ While typing:
     esc                      Show results; quit if nothing is typed yet.
     ctrl-c                   Quit.
 
-The words typed fade, but for the letters you missed, which stay red. The
-header tells how many words are done, or the time left of a timed test, and
-your misses so far; how fast you were is on the results. The keys at the
-bottom go once you type.
+The words typed fade, but for the letters you missed, which stay red. Over
+the box is what you type and how many words are done, or the time left of a
+timed test, with your misses so far; under it, where the text is from. How
+fast you were is on the results. The keys at the bottom go once you type.
 
 On the results screen o shows the text you typed -- hits green, misses red,
 the rest dimmed, with its citation; up/down scroll it and o goes back -- r

@@ -178,7 +178,7 @@ fn band(frame: &mut Frame, test: &ReadTest, title: &str) -> Option<Rect> {
     };
     frame.render_widget(Line::from(keys).dim(), footer);
     if test.paused() {
-        slide(frame, band, vec!["paused".dim()], 3, None);
+        slide(frame, band, vec!["paused".dim()], 3);
     }
     (!test.paused()).then_some(band)
 }
@@ -193,7 +193,7 @@ pub fn stripe(frame: &mut Frame, test: &ReadTest, title: &str, now: Instant) {
     let from = at.saturating_sub(REACH);
     let to = (at + REACH).min(text.len());
     let shown: String = text[from..to].iter().collect();
-    slide(frame, band, vec![Span::raw(shown)], at - from, None);
+    slide(frame, band, vec![Span::raw(shown)], at - from);
 }
 
 /// A paced text a word at a time, each with its [`pivot`] at the centre
@@ -207,13 +207,7 @@ pub fn blink(frame: &mut Frame, test: &ReadTest, title: &str, now: Instant) {
     let part = |of: &[char]| Span::raw(of.iter().collect::<String>());
     let (before, rest) = letters.split_at(at);
     let (on, after) = rest.split_at(1.min(rest.len()));
-    slide(
-        frame,
-        band,
-        vec![part(before), part(on).bold(), part(after)],
-        at,
-        None,
-    );
+    slide(frame, band, vec![part(before), part(on).bold(), part(after)], at);
 }
 
 /// The letter of a word of `letters` the eye takes it in best from: a

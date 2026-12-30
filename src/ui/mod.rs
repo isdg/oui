@@ -12,7 +12,7 @@ pub mod typing;
 use std::time::Duration;
 
 use ratatui::style::Stylize;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Block;
 
 /// Widest the screens grow; wider terminals get margins.
@@ -41,6 +41,20 @@ fn cited<'a>(block: Block<'a>, cite: Option<&str>) -> Block<'a> {
         }
         None => block,
     }
+}
+
+/// `text` in `width` columns: cut with an ellipsis or padded.
+fn fitted(text: &str, width: usize) -> String {
+    let columns = |s: &str| Span::raw(s).width();
+    let mut out = text.to_string();
+    if columns(&out) > width {
+        while columns(&out) + 1 > width && out.pop().is_some() {}
+        if width > 0 {
+            out.push('…');
+        }
+    }
+    let pad = width.saturating_sub(columns(&out));
+    out + &" ".repeat(pad)
 }
 
 fn lines(text: Vec<String>) -> Vec<Line<'static>> {

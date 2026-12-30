@@ -351,7 +351,7 @@ impl App {
             return false;
         }
         let paced = self.test.pace().is_some();
-        let input = match (self.test.stage(), key.code) {
+        let input = match (self.test.stage(), crate::command(key)) {
             (Stage::Done, Char('r')) => {
                 self.next();
                 None
@@ -790,6 +790,11 @@ mod tests {
         assert!(press(&mut app, KeyCode::Char('q')), "q is no key here");
         press(&mut app, KeyCode::Right);
         assert_eq!(app.test.stage(), Stage::Probing, "one page, unlaid");
+        for c in ['n', 'p', 'y'] {
+            let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+            app.key(key, Instant::now());
+        }
+        assert_eq!(app.test.probe().map(|(at, _)| at), Some(0), "no answer");
         press(&mut app, KeyCode::Char('н'));
         press(&mut app, KeyCode::Left);
         let answered = |app: &App| app.test.probe().map(|(at, _)| at);

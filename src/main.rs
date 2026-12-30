@@ -593,27 +593,31 @@ impl App {
                 }
                 self.tick(now);
             }
-            Screen::Results { reader: Some(scroll), .. } => match key.code {
-                KeyCode::Char('q') => return false,
-                KeyCode::Char('O') | KeyCode::Esc => {
-                    self.close_reader();
-                }
-                KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.down(),
-                KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.up(),
-                KeyCode::Enter => {
-                    let passage = scroll.passage;
-                    let feed = &self.text().feed;
-                    let work = feed.source.work(feed.start);
-                    if let Some(passage) = work.get(passage) {
-                        self.resume_run();
-                        self.begin(passage.start);
+            Screen::Results { reader: Some(scroll), .. } => {
+                match command(key) {
+                    KeyCode::Char('q') => return false,
+                    KeyCode::Char('O') | KeyCode::Esc => {
+                        self.close_reader();
                     }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        *scroll = scroll.down()
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.up(),
+                    KeyCode::Enter => {
+                        let passage = scroll.passage;
+                        let feed = &self.text().feed;
+                        let work = feed.source.work(feed.start);
+                        if let Some(passage) = work.get(passage) {
+                            self.resume_run();
+                            self.begin(passage.start);
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             Screen::Results { session, review, reader, .. } => {
                 let text = self.parked.as_ref().unwrap_or(&self.run);
-                match key.code {
+                match command(key) {
                     KeyCode::Char('q') | KeyCode::Esc => return false,
                     KeyCode::Char('i') => self.toggle_incognito(),
                     KeyCode::Char('o') => {
@@ -761,6 +765,22 @@ fn record(
     let at = chrono::Local::now()
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
     Record { flags, ..Record::new(session, now, at, meta.clone()) }
+}
+
+/// What a key asks for where letters are commands: ctrl-n and ctrl-p move as
+/// the arrows do, and any other letter held with ctrl or alt is no command.
+fn command(key: KeyEvent) -> KeyCode {
+    let held = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    match key.code {
+        KeyCode::Char('n') if key.modifiers == KeyModifiers::CONTROL => {
+            KeyCode::Down
+        }
+        KeyCode::Char('p') if key.modifiers == KeyModifiers::CONTROL => {
+            KeyCode::Up
+        }
+        KeyCode::Char(_) if key.modifiers.intersects(held) => KeyCode::Null,
+        code => code,
+    }
 }
 
 /// What a key types or deletes, if anything, as readline has it.
@@ -2389,8 +2409,10 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Char('O'));
         assert_eq!(reader(&app), at(2), "practice keeps the work, on kl");
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Up);
+        for c in ['n', 'p'] {
+            let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+            app.key(key, Instant::now());
+        }
         press(&mut app, KeyCode::Enter);
         assert!(app.parked.is_none(), "back in the text");
         let Screen::Typing(session) = &app.screen else { unreachable!() };
@@ -2660,6 +2682,35 @@ mod tests {
         let Screen::Results { typos, .. } = &app.screen else { unreachable!() };
         assert_eq!((typos.slips, typos.corrected), (1, 1));
         assert_eq!(typos.list[0].pair, ('a', 'x'));
+    }
+
+    #[test]
+    fn letters_held_with_ctrl_are_no_commands_on_the_results() {
+        let ctrl = |app: &mut App, c| {
+            let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+            assert!(app.key(key, Instant::now()), "ctrl-{c} quits");
+        };
+        let review = |app: &App| match &app.screen {
+            Screen::Results { review, .. } => *review,
+            Screen::Typing(_) => panic!("back to typing"),
+        };
+        let mut app = app("ab cd", Limit::Words(2));
+        for c in "ab cd".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        for c in "nprioq".chars() {
+            ctrl(&mut app, c);
+            assert_eq!(review(&app), None, "ctrl-{c}");
+        }
+        press(&mut app, KeyCode::Char('o'));
+        ctrl(&mut app, 'n');
+        ctrl(&mut app, 'n');
+        assert_eq!(review(&app), Some(2));
+        ctrl(&mut app, 'p');
+        assert_eq!(review(&app), Some(1));
+        let alt = KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT);
+        app.key(alt, Instant::now());
+        assert_eq!(review(&app), Some(1), "nor with alt");
     }
 
     #[test]

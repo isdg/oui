@@ -326,7 +326,7 @@ impl App {
             return true;
         }
         match self.opened {
-            Some(_) => self.opened_key(key.code),
+            Some(_) => self.opened_key(crate::command(key)),
             None => self.list_key(key),
         }
     }
@@ -638,6 +638,12 @@ mod tests {
         write(&mut app, "text , ");
         assert_eq!(app.kept, [2, 0], "the stopped one cites nothing");
         press(&mut app, KeyCode::Enter);
+        let picked = app.picked;
+        ctrl(&mut app, 'n');
+        ctrl(&mut app, 'p');
+        ctrl(&mut app, 'r');
+        assert_eq!(app.picked, picked, "ctrl-n scrolls, it does not turn");
+        assert!(app.retry.is_none() && app.opened.is_some());
         press(&mut app, KeyCode::Char('p'));
         assert_eq!(app.picked, 0, "none newer");
         press(&mut app, KeyCode::Char('o'));

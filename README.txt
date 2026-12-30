@@ -119,18 +119,18 @@ the box is what you type and how many words are done, or the time left of a
 timed test, with your misses so far; under it, where the text is from. How
 fast you were is on the results. The keys at the bottom go once you type.
 
-On the results screen o shows the text you typed -- hits green, misses red,
-the rest dimmed, with its citation; up/down scroll it and o goes back -- r
-types the same text again, n or tab starts a new test, p starts practice, i
-flags the test just typed incognito -- and i again counts it: the mark beside
-the key fills, ●, while it is flagged, and the line under the title says
-incognito -- and q quits. For a text or a file, c continues it: the next test
-starts where this one stopped, so a text can be read through passage by
-passage. A new text test starts on a random passage of a work picked at
-random, so a work that comes up again rarely opens the same way.
+On the results screen o shows the text you typed -- hits green, misses red, the
+rest dimmed, with its citation; up/down, or ctrl-n/ctrl-p, scroll it and o goes
+back -- r types the same text again, n or tab starts a new test, p starts
+practice, i flags the test just typed incognito -- and i again counts it: the
+mark beside the key fills, ●, while it is flagged, and the line under the title
+says incognito -- and q quits. For a text or a file, c continues it: the next
+test starts where this one stopped, so a text can be read through passage by
+passage. A new text test starts on a random passage of a work picked at random,
+so a work that comes up again rarely opens the same way.
 
-O opens that work to read: its passages in order, the ones behind your
-place dimmed, with up/down to scroll. The passage at the top is marked, and
+O opens that work to read: its passages in order, the ones behind your place
+dimmed, with the same keys to scroll. The passage at the top is marked, and
 enter starts typing from it; O or esc goes back to the results.
 
 p practises as oui -p does, in the language and with the -w or -t you started

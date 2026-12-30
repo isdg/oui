@@ -153,9 +153,11 @@ fn draw_text(frame: &mut Frame, area: Rect, s: &Session, cite: Option<&str>) {
 }
 
 /// The top line to show: the first while the text fits, else the one above
-/// the current line, but never so low that the panel's bottom goes empty.
+/// the current line, if there is room for both, but never so low that the
+/// panel's bottom goes empty.
 fn first_row(current: usize, rows: usize, height: usize) -> usize {
-    current.saturating_sub(1).min(rows.saturating_sub(height))
+    let above = usize::from(height > 1);
+    current.saturating_sub(above).min(rows.saturating_sub(height))
 }
 
 /// Columns word `i` takes: its target, or what was typed for it if that
@@ -287,6 +289,19 @@ mod tests {
         assert_eq!(first_row(5, 20, 4), 4);
         assert_eq!(first_row(19, 20, 4), 16);
         assert_eq!(first_row(0, 20, 4), 0);
+    }
+
+    #[test]
+    fn a_box_of_one_line_shows_the_current_one() {
+        assert_eq!((first_row(1, 2, 1), first_row(0, 2, 1)), (1, 0));
+        let s = session(&["abcd", "efgh", "ijkl"], "abcdxx efgh i");
+        let (glide, now) = (&mut Glide::default(), Instant::now());
+        for height in [24, 10] {
+            let rows =
+                render(20, height, |f| draw(f, &s, glide, now, "en", None));
+            let text = rows.iter().filter(|r| r.contains('│')).nth(1);
+            assert!(text.unwrap().contains("ijkl"), "{}", rows.join("\n"));
+        }
     }
 
     #[test]

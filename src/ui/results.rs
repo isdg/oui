@@ -183,12 +183,15 @@ fn section(title: &str) -> String {
     rule(title, usize::from(RULE))
 }
 
-/// `line`, or with the words of `short` left out if wider than `width`.
-fn fitted(line: String, width: u16, short: &str) -> String {
-    match line.chars().count() > usize::from(width) {
-        true => line.replace(short, ""),
-        false => line,
+/// `line`, with the words of `spare` left out in turn while it is wider
+/// than `width`.
+fn fitted(mut line: String, width: u16, spare: &[&str]) -> String {
+    for words in spare {
+        if line.chars().count() > usize::from(width) {
+            line = line.replace(words, "");
+        }
     }
+    line
 }
 
 fn summary(r: &Report, misses: Option<Misses>, width: u16) -> Vec<String> {
@@ -211,7 +214,7 @@ fn summary(r: &Report, misses: Option<Misses>, width: u16) -> Vec<String> {
             r.hits,
             r.keystrokes
         ),
-        fitted(missed, width, " WPM"),
+        fitted(missed, width, &[" WPM", " lost"]),
         format!("  Time         : {}", clock(r.elapsed)),
         format!("  Words        : {} / {} correct", r.correct_words, r.words),
     ];
@@ -232,8 +235,8 @@ fn versus(page: &Page, v: &Versus, width: u16) -> Vec<String> {
     let accuracy = against(accuracy, v.accuracy.percent(), 1, 100.0);
     let mut out = vec![
         section(&format!("vs. last {}", v.tests)),
-        fitted(format!("  WPM       {wpm}"), width, "usually "),
-        fitted(format!("  Accuracy  {accuracy}"), width, "usually "),
+        fitted(format!("  WPM       {wpm}"), width, &["usually "]),
+        fitted(format!("  Accuracy  {accuracy}"), width, &["usually "]),
     ];
     let day = match page.counted() {
         true => Some(Day::and(v.today, r.wpm)),
@@ -245,7 +248,7 @@ fn versus(page: &Page, v: &Versus, width: u16) -> Vec<String> {
             .week
             .map_or(String::new(), |week| format!("  (week before {week:.0})"));
         let day = format!("  Today     {wpm:>5.0}  · {tests} test{s}{week}");
-        out.push(fitted(day, width, " before"));
+        out.push(fitted(day, width, &[" before"]));
     }
     out.extend([
         format!("  Previous  {:>5.0}  · {}", v.previous.wpm, ago(&v.previous)),
@@ -647,7 +650,11 @@ mod tests {
         let line = "  Misses       : 10 · 4.2 s lost · 70 WPM without";
         assert_eq!(missed(Some(misses), 49), line);
         let short = "  Misses       : 10 · 4.2 s lost · 70 without";
-        assert_eq!(missed(Some(misses), 44), short);
+        assert_eq!(missed(Some(misses), 45), short);
+        let shorter = "  Misses       : 10 · 4.2 s · 70 without";
+        assert_eq!(missed(Some(misses), 44), shorter);
+        let most = Misses { lost: Duration::from_secs(99), without: 199.0 };
+        assert!(missed(Some(most), 44).chars().count() <= 44);
         assert_eq!(missed(None, 49), "  Misses       : 10");
         let mut lines = summary(&report(), None, 49);
         lines.remove(4);

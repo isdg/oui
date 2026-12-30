@@ -10,6 +10,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use html_escape::decode_html_entities;
 
 use crate::keyboard::Layout;
 use crate::words::{self, LANGUAGES};
@@ -91,7 +92,7 @@ pub fn article(text: &str) -> Option<(Article, &str)> {
     let key = field("guid").or(url)?;
     let published = field("published").unwrap_or_default();
     let date = published.split('T').next().unwrap_or_default().to_string();
-    let title = field("title").unwrap_or_default();
+    let title = unescaped(&field("title").unwrap_or_default());
     let feed = field("feed").unwrap_or_default();
     Some((Article { key, feed, title, date }, body))
 }
@@ -265,27 +266,27 @@ fn emphasis(text: &str) -> String {
 
 /// Text with HTML entities resolved; `None` if one is left unknown.
 fn entities(text: &str) -> Option<String> {
-    let named = [
-        ("&nbsp;", "\u{a0}"),
-        ("&mdash;", "—"),
-        ("&ndash;", "–"),
-        ("&quot;", "\""),
-        ("&#39;", "'"),
-        ("&lt;", "<"),
-        ("&gt;", ">"),
-    ];
-    let mut out = text.to_string();
-    for (entity, c) in named {
-        out = out.replace(entity, c);
-    }
-    let unknown = out.match_indices('&').any(|(i, _)| {
-        let rest = &out[i + 1..];
-        let name = rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '#')
-            .map_or(rest, |end| &rest[..end]);
-        !name.is_empty() && name != "amp" && rest[name.len()..].starts_with(';')
-    });
-    (!unknown).then(|| out.replace("&amp;", "&"))
+    let known = |part: &str| {
+        let part = decode_html_entities(part).into_owned();
+        let unknown = part.match_indices('&').any(|(i, _)| {
+            let rest = &part[i + 1..];
+            let name = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '#')
+                .map_or(rest, |end| &rest[..end]);
+            !name.is_empty() && rest[name.len()..].starts_with(';')
+        });
+        (!unknown).then_some(part)
+    };
+    let parts: Option<Vec<String>> = text.split("&amp;").map(known).collect();
+    Some(parts?.join("&"))
+}
+
+/// A title as its feed escapes it for HTML, on one line of plain text and
+/// without control characters, which a terminal would obey.
+fn unescaped(title: &str) -> String {
+    let title = decode_html_entities(title);
+    let words = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    words.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// Tells which bundled language a passage is in by its common words.
@@ -623,6 +624,13 @@ mod tests {
             godel.cite(),
             "[[godel, On Formally 🎄 And \"Related\" (1931)]]"
         );
+        let escaped = "---\nfeed: joel\nurl: u\ntitle: \
+                       \"What&#8217;s a&nbsp;Spec? B&#038;H &#x2013; &lt;3 \
+                       &bogus; \\x1b[31m\"\n---\n";
+        assert_eq!(
+            super::article(escaped).unwrap().0.title,
+            "What’s a Spec? B&H – <3 &bogus; [31m"
+        );
         let link = "---\nfeed: f\ntitle: https://x/y.pdf\nguid: g\n---\n";
         assert_eq!(super::article(link).unwrap().0.cite(), "[[f]]");
         let bare = "---\nurl: u\n---\n";
@@ -662,6 +670,8 @@ See https://example.com or <b>bold</b>.
 
 Fish &amp; chips&nbsp;now.
 
+It&#8217;s so&hellip; or &amp;lt; is.
+
 Some &unknown; entity.
 
 The distance is $2^{-k}$ when $k \\in N$.
@@ -679,6 +689,7 @@ An \\*escaped\\* [ref][1] link.";
                 "One very good line_here, and its next one in snake_case.",
                 "Read more",
                 "Fish & chips now.",
+                "It’s so… or &lt; is.",
                 "It costs $5, or US$ 6.",
                 "An *escaped* ref link.",
             ]

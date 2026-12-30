@@ -83,7 +83,10 @@ out.
 
 - Space submits the current word once it has at least one character.
 - Characters past the end of a word stay in the input as overflow errors.
-- Backspace deletes one character; `ctrl-w` / `alt-backspace` the whole word.
+- Backspace or `ctrl-h` deletes one character; `ctrl-w`, `ctrl-u` or
+  `alt-backspace` the whole word. The keys are the ones readline and emacs
+  delete with, less those that move or delete forward: there is nothing
+  ahead of the cursor to delete.
 - On an empty input, backspace reopens the previous word **only if it was
   wrong** (as Monkeytype does), so a correct word is final.
 - The clock starts on the first keystroke. A word test ends when the last

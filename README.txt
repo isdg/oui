@@ -106,9 +106,10 @@ KEYS
 While typing:
 
     space                    Submit the word.
-    backspace                Delete a character, or reopen a wrong previous
+    backspace, ctrl-h        Delete a character, or reopen a wrong previous
                              word.
-    ctrl-w, alt-backspace    Delete the word.
+    ctrl-w, ctrl-u,          Delete the word.
+    alt-backspace
     tab                      Restart with new words.
     esc                      Show results; quit if nothing is typed yet.
     ctrl-c                   Quit.
@@ -330,7 +331,8 @@ where it cites nothing), every word of it having to match:
 
     enter                    Open the test picked.
     up/down, ctrl-n/ctrl-p   Move; page up/down, home and end too.
-    ctrl-w, ctrl-u           Delete a word of the filter, or all of it.
+    ctrl-h, ctrl-w, ctrl-u   Delete a character of the filter, a word, or
+                             all of it.
     esc                      Quit.
 
 On an open test n turns to the next one down the list, which is older, and p

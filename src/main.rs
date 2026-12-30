@@ -763,14 +763,16 @@ fn record(
     Record { flags, ..Record::new(session, now, at, meta.clone()) }
 }
 
-/// What a key types, if anything.
+/// What a key types or deletes, if anything, as readline has it.
 fn input(key: KeyEvent) -> Option<Input> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     match key.code {
         KeyCode::Backspace if ctrl || alt => Some(Input::DeleteWord),
-        KeyCode::Char('w') if ctrl => Some(Input::DeleteWord),
+        KeyCode::Char('h') if ctrl && alt => Some(Input::DeleteWord),
+        KeyCode::Char('w' | 'u') if ctrl => Some(Input::DeleteWord),
         KeyCode::Backspace => Some(Input::Backspace),
+        KeyCode::Char('h') if ctrl => Some(Input::Backspace),
         KeyCode::Char(c) if !ctrl => Some(Input::Char(c)),
         _ => None,
     }
@@ -1414,6 +1416,31 @@ mod tests {
         assert_eq!(limit(&cli, &source), Limit::Words(50));
         assert_eq!(cli.layout, None);
         assert_eq!(Layout::detect(source.words()), Layout::Qwerty);
+    }
+
+    #[test]
+    fn keys_delete_as_in_emacs_and_the_shell() {
+        let (none, ctrl) = (KeyModifiers::NONE, KeyModifiers::CONTROL);
+        let alt = KeyModifiers::ALT;
+        let typed = |code, held| input(KeyEvent::new(code, held));
+        let key = KeyCode::Char;
+        for (code, held) in [(KeyCode::Backspace, none), (key('h'), ctrl)] {
+            assert_eq!(typed(code, held), Some(Input::Backspace));
+        }
+        for (code, held) in [
+            (KeyCode::Backspace, alt),
+            (KeyCode::Backspace, ctrl),
+            (key('h'), ctrl | alt),
+            (key('w'), ctrl),
+            (key('u'), ctrl),
+        ] {
+            let word = Some(Input::DeleteWord);
+            assert_eq!(typed(code, held), word, "{code} {held}");
+        }
+        for c in ['h', 'w', 'u', 'H'] {
+            assert_eq!(typed(key(c), none), Some(Input::Char(c)));
+        }
+        assert_eq!(typed(key('k'), ctrl), None);
     }
 
     #[test]

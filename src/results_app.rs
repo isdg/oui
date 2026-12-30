@@ -17,7 +17,7 @@ use oui::keyboard::{Layout, Theme};
 use oui::misses::Misses;
 use oui::pace::{self, Letter};
 use oui::practice::{self, Target};
-use oui::session::Session;
+use oui::session::{Input, Session};
 use oui::stats::Report;
 use oui::typos::Typos;
 use oui::ui;
@@ -327,7 +327,7 @@ impl App {
         }
         match self.opened {
             Some(_) => self.opened_key(key.code),
-            None => self.list_key(key.code, ctrl),
+            None => self.list_key(key),
         }
     }
 
@@ -364,9 +364,10 @@ impl App {
         true
     }
 
-    fn list_key(&mut self, code: KeyCode, ctrl: bool) -> bool {
+    fn list_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let page = isize::try_from(self.rows.max(1)).unwrap_or(isize::MAX);
-        match code {
+        match key.code {
             KeyCode::Esc => return false,
             KeyCode::Enter => self.open(),
             KeyCode::Down => self.step(1),
@@ -377,27 +378,31 @@ impl App {
             KeyCode::PageUp => self.step(-page),
             KeyCode::Home => self.step(isize::MIN),
             KeyCode::End => self.step(isize::MAX),
-            KeyCode::Backspace => {
-                self.filter.pop();
-                self.list();
-            }
             KeyCode::Char('u') if ctrl => {
                 self.filter.clear();
                 self.list();
             }
-            KeyCode::Char('w') if ctrl => {
+            _ => {
+                if let Some(input) = crate::input(key) {
+                    self.edit(input);
+                }
+            }
+        }
+        true
+    }
+
+    /// Types into the filter, or deletes from it.
+    fn edit(&mut self, input: Input) {
+        match input {
+            Input::Char(c) => self.filter.push(c),
+            Input::Backspace => _ = self.filter.pop(),
+            Input::DeleteWord => {
                 let kept = self.filter.trim_end();
                 let word = kept.rfind(' ').map_or(0, |i| i + 1);
                 self.filter.truncate(word);
-                self.list();
             }
-            KeyCode::Char(c) if !ctrl => {
-                self.filter.push(c);
-                self.list();
-            }
-            _ => {}
         }
-        true
+        self.list();
     }
 
     /// Draws the screen; a scrolled one keeps the scroll it could show.
@@ -489,7 +494,6 @@ mod tests {
     use ratatui::Terminal;
 
     use oui::history::Meta;
-    use oui::session::Input;
 
     use super::*;
 
@@ -577,6 +581,8 @@ mod tests {
         assert_eq!(app.kept, [2, 1, 0]);
         write(&mut app, "emma TEXT");
         assert_eq!(app.kept, [0]);
+        ctrl(&mut app, 'h');
+        assert_eq!(app.filter, "emma TEX");
         ctrl(&mut app, 'w');
         assert_eq!(app.filter, "emma ");
         ctrl(&mut app, 'u');

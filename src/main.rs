@@ -793,7 +793,11 @@ fn input(key: KeyEvent) -> Option<Input> {
         KeyCode::Char('w' | 'u') if ctrl => Some(Input::DeleteWord),
         KeyCode::Backspace => Some(Input::Backspace),
         KeyCode::Char('h') if ctrl => Some(Input::Backspace),
-        KeyCode::Char(c) if !ctrl && !alt => Some(Input::Char(c)),
+        // Where alt is a prefix it is for commands, but a space typed with it
+        // still down, or a letter composed, is meant.
+        KeyCode::Char(c) if !ctrl && !(alt && c.is_ascii_graphic()) => {
+            Some(Input::Char(c))
+        }
         _ => None,
     }
 }
@@ -1462,6 +1466,9 @@ mod tests {
         }
         for (c, held) in [('k', ctrl), ('d', alt), ('b', alt), ('f', alt)] {
             assert_eq!(typed(key(c), held), None, "no letter is meant");
+        }
+        for (c, held) in [(' ', alt), ('é', alt), ('é', none), ('ж', none)] {
+            assert_eq!(typed(key(c), held), Some(Input::Char(c)));
         }
     }
 

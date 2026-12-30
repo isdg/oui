@@ -583,6 +583,13 @@ mod tests {
         assert_eq!(app.kept, [0]);
         ctrl(&mut app, 'h');
         assert_eq!(app.filter, "emma TEX");
+        ctrl(&mut app, 'u');
+        assert_eq!(app.filter, "", "all of it");
+        write(&mut app, "emma te");
+        let key = KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT);
+        app.key(key, Instant::now());
+        assert_eq!(app.filter, "emma ");
+        write(&mut app, "TEX");
         ctrl(&mut app, 'w');
         assert_eq!(app.filter, "emma ");
         ctrl(&mut app, 'u');

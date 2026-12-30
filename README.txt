@@ -331,8 +331,8 @@ where it cites nothing), every word of it having to match:
 
     enter                    Open the test picked.
     up/down, ctrl-n/ctrl-p   Move; page up/down, home and end too.
-    ctrl-h, ctrl-w, ctrl-u   Delete a character of the filter, a word, or
-                             all of it.
+    ctrl-h, ctrl-w, ctrl-u   Delete a character of the filter, a word (as
+                             alt-backspace does), or all of it.
     esc                      Quit.
 
 On an open test n turns to the next one down the list, which is older, and p
